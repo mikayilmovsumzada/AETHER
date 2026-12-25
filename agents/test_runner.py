@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agents import events, runs, start, stop
+from agents import events, read_cli, runs, start, stop
 from agents.errors import AetherError
 
 
@@ -30,7 +30,8 @@ def emit(record):
 def reply(text):
     if provider == "claude":
         emit({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Read", "input": {"raw": "fixture-only-raw-tool"}},
+            {"type": "tool_use", "name": "Read", "input": {
+                "file_path": str(Path.cwd() / "existing.txt"), "raw": "fixture-only-raw-tool"}},
             {"type": "text", "text": text},
         ]}})
     else:
@@ -171,6 +172,10 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual([event["seq"] for event in log], [1, 2, 3, 4])
                 self.assertTrue(all(event["run_id"] == run_id for event in log))
                 self.assertEqual(log[0]["mode"], "read")
+                if provider == "claude":
+                    self.assertEqual(log[1]["path"], "existing.txt")
+                else:
+                    self.assertNotIn("path", log[1])
                 self.assertEqual(log[2]["text"], "Oxundu.\nAPI_TOKEN=[gizlədildi]")
                 self.assertEqual(log[-1]["status"], "ok")
                 self.assertEqual(log[-1]["usage"], {"input_tokens": 5, "output_tokens": 2})
@@ -185,6 +190,69 @@ class RunnerTests(unittest.TestCase):
                 self.assertGreaterEqual(run["finished"], run["started"])
                 stop(run_id)
                 self.assertEqual(events(run_id), log)
+
+    def test_recorded_claude_tool_targets(self):
+        folder = self.workspace / "Sənədlər"
+        folder.mkdir()
+        (folder / "test file.txt").touch()
+        sample = json.loads(r'''{"type":"assistant","message":{"content":[
+            {"type":"tool_use","name":"Read","input":{"file_path":".\\Sənədlər\\test file.txt","offset":5}},
+            {"type":"tool_use","name":"Grep","input":{"pattern":"private-query","path":"Sənədlər/test file.txt"}},
+            {"type":"tool_use","name":"Glob","input":{"pattern":"**/*.txt","path":"Sənədlər"}},
+            {"type":"tool_use","name":"Grep","input":{"pattern":"existing.txt","path":"."}},
+            {"type":"tool_use","name":"Glob","input":{"pattern":"existing.txt"}},
+            {"type":"tool_use","name":"Read","input":{"path":"existing.txt"}}
+        ]}}''')
+        expected = []
+        for name, path in (("Read", "Sənədlər/test file.txt"), ("Grep", "Sənədlər/test file.txt"),
+                           ("Glob", "Sənədlər"), ("Grep", "."), ("Glob", None), ("Read", None)):
+            fields = {"name": name, "summary": "Fayllara baxış"}
+            if path is not None:
+                fields["path"] = path
+            expected.append(("tool", fields))
+        self.assertEqual(list(read_cli.parse("claude", sample, False, self.workspace)), expected)
+
+    def test_unsafe_or_malformed_targets_leave_tool_intact(self):
+        sibling = self.workspace.with_name(self.workspace.name + "-other")
+        sibling.mkdir()
+        (sibling / "existing.txt").touch()
+        (self.workspace / "BurPro").mkdir()
+        (self.workspace / "BurPro" / "notes.txt").touch()
+        (self.workspace / "token=fixture-only").touch()
+        (self.workspace / "hardlink").hardlink_to(sibling / "existing.txt")
+        for target in (None, {}, [], "", "bad\0name", ".env", "auth.json", "BurPro/notes.txt",
+                       ".ai-context/private/test.txt", "token=fixture-only", "hardlink",
+                       str(sibling / "existing.txt"), "../sample workspace-other/existing.txt",
+                       r"..\sample workspace-other\existing.txt", "existing.txt:stream", "*.txt"):
+            with self.subTest(target=target):
+                block = {"type": "tool_use", "name": "Read", "input": {"file_path": target}}
+                sample = {"type": "assistant", "message": {"content": [block]}}
+                self.assertEqual(list(read_cli.parse("claude", sample, False, self.workspace)),
+                                 [("tool", {"name": "Read", "summary": "Fayllara baxış"})])
+
+    def test_link_to_outside_folder_is_omitted(self):
+        link = self.workspace / "link"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(self.fake_cli.parent), str(link))
+        else:
+            link.symlink_to(self.fake_cli.parent, target_is_directory=True)
+        block = {"type": "tool_use", "name": "Grep", "input": {"path": "link/fake_cli.py"}}
+        sample = {"type": "assistant", "message": {"content": [block]}}
+        self.assertEqual(list(read_cli.parse("claude", sample, False, self.workspace)),
+                         [("tool", {"name": "Grep", "summary": "Fayllara baxış"})])
+
+    def test_codex_never_parses_command_or_output(self):
+        sample = json.loads(r'''{"type":"item.started","item":{"type":"command_execution",
+            "command":"Get-Content existing.txt","aggregated_output":"existing.txt","status":"in_progress"}}''')
+        fields = {"name": "command_execution", "summary": "Sandbox-da əmr"}
+        for target, expected in ((None, fields), ("keep.txt", {**fields, "path": "keep.txt"}),
+                                 ("../fake_cli.py", fields), ("auth.json", fields)):
+            with self.subTest(target=target):
+                if target is not None:
+                    sample["item"]["file_path"] = target
+                self.assertEqual(list(read_cli.parse("codex", sample, False, self.workspace)),
+                                 [("tool", expected)])
 
     def test_stop_finishes_running_process_once(self):
         original = self.snapshot()

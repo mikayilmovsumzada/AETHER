@@ -202,7 +202,7 @@ def _collect(run, prompt):
                     continue
                 if not isinstance(record, dict):
                     continue
-                for event_type, fields in read_cli.parse(provider, record, has_text):
+                for event_type, fields in read_cli.parse(provider, record, has_text, run.info["cwd"]):
                     if event_type == "result":
                         result = fields
                     else:

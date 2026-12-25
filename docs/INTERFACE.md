@@ -25,7 +25,7 @@ runs() -> [ {"run_id", "provider", "model", "effort", "status", "started", "fini
 |---|---|
 | `started` | `provider`, `model`, `effort`, `mode` |
 | `text` | `text` |
-| `tool` | `name`, `summary` |
+| `tool` | `name`, `summary`, optional `path` (str) |
 | `file` | `path`, `change` (`created`, `edited`, `deleted`) |
 | `approval` | `approval_id`, `action`, `detail` |
 | `error` | `message` |
@@ -33,6 +33,10 @@ runs() -> [ {"run_id", "provider", "model", "effort", "status", "started", "fini
 
 Rules:
 - Effort and model lists come from each provider, never one shared list.
+- In read mode, `tool.path` names the requested file or folder relative to the run's `cwd`, using
+  `/` separators and `.` for the directory itself. Use Claude's `Read.file_path`, `Grep.path` or
+  `Glob.path`, or an explicit Codex file target. Omit the field for unknown, unverified, outside,
+  closed or redacted paths. Never derive it from commands, search patterns or output.
 - `read` mode cannot change files. Claude uses `--permission-mode plan`. Codex on Windows uses an MXC
   read profile for the selected workspace and `:minimal` with networking disabled. Other systems use
   `--sandbox read-only`. Test that files stay unchanged.

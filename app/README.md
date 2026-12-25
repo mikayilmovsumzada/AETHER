@@ -13,6 +13,7 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `cards.py` — istifadəçinin agentləri (ad, qovluq, model, daimi təlimat), `data/agents.json`-da. `POST /api/card` saxlayır və ya silir.
   Sərbəst işdə (`work`) bir qovluğa eyni anda bir agent buraxılır, qalanları `agentapi`-də növbədə gözləyir. `holds_closed()` açar olan
   qovluqda agenti saxlayır (agent `closes: true` deməyincə).
+- Agentin baxdığı fayl və qovluqlar canlı addımlarda və jurnalda yazılır (`looked`, ən çoxu 12, qalanı sayla). Yol `tool.path`-dan gəlir, Codex onu hələ vermir.
 - Jurnal səhifəsi (`/api/journal?days=0|1|7|30`): tapşırıqlar, nəticə, müddət, alətlərin sayı, modellər üzrə token.
   `agentapi.tokens()` iki agentin fərqli hesabını eyniləşdirir: yeni mətn, keşdən, cavab.
 - `fileapi.py` + `web/files.js` — fayl paneli (M5): `GET /api/files`, `POST /api/propose` (plan, heç nə dəyişmir), `POST /api/apply`

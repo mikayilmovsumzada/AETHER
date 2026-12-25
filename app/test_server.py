@@ -314,6 +314,15 @@ class JournalTest(unittest.TestCase):
         self.agents.follow("r")
         self.assertEqual(self.agents.read()[-1]["tools"], {"Read": 2})
 
+    def test_the_journal_names_the_files_an_agent_looked_at(self):
+        paths = ["a.md", ".", "a.md", None] + [f"src/{n}.ts" for n in range(20)]
+        self.agents.module.log = [{"seq": n, "type": "tool", "name": "Read", "summary": "x", **({"path": p} if p else {})} for n, p in enumerate(paths, 1)]
+        self.agents.module.log.append({"seq": 99, "type": "finished", "status": "ok", "usage": None})
+        self.agents.write("start", "r", provider="claude", model="a", title="bir")
+        self.agents.follow("r")
+        run = self.agents.past(1)["runs"][0]
+        self.assertEqual((run["looked"][:2], len(run["looked"]), run["looked_more"]), (["a.md", "src/0.ts"], 12, 9))
+
     def test_answers_reach_the_agent_and_the_journal_without_the_change_itself(self):
         a, fake = self.agents, self.agents.module
         a.write("start", "r", provider="codex", model="m", mode="write", title="t")

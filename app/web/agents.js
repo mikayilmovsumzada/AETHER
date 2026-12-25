@@ -233,9 +233,10 @@ const ended = () => {
   const r = runs.find((x) => x.run_id === shown), last = log.filter((x) => x.action === "apply").pop();
   if (r?.cwd && log.some((x) => x.type === "file") && !(last?.allowed && log[log.length - 1].status === "ok")) out.append(el("div", "step", `Agentin dəyişiklikləri ayrıca nüsxədə qalıb: ${r.cwd}`));
 };
+const LOOKS = { Read: "Oxuyur", Grep: "Mətn axtarır", Glob: "Fayl axtarır" };
 const line = (e) => {
   if (e.type === "text") return el("div", "answer", e.text);
-  if (e.type === "tool") return el("div", "step", e.summary || e.name);
+  if (e.type === "tool") return el("div", "step", e.path ? `${LOOKS[e.name] || "Baxır"}: ${e.path === "." ? "bütün qovluq" : e.path}` : e.summary || e.name);
   if (e.type === "file") return el("div", "step", `${CHANGE[e.change] || e.change}: ${e.path}`);
   if (e.type === "error") return el("div", "step bad", e.message);
   if (e.type === "approval") return request(e);
@@ -293,6 +294,7 @@ const entry = (r) => {
   row("Tapşırıq", r.title);
   row("Nəticə", (STATUS[r.status] || r.status) + (r.ended ? `, ${lasted(r.ended - r.started)}` : ""));
   row("Etdiyi", r.tools && (Object.entries(r.tools).map(([name, n]) => `${n} ${TOOLS[name] || name}`).join(", ") || "alət işlətməyib"));
+  row("Baxdığı", r.looked?.length && r.looked.join(", ") + (r.looked_more ? ` və daha ${r.looked_more}` : ""));
   row("Token", r.tokens ? parts(r.tokens) : r.status === "running" ? "" : "məlum deyil");
   row("Agent", r.card);
   if (r.mode === "write" || r.mode === "work") row("Rejim", r.mode === "work" ? "sərbəst iş" : "yazma, ayrıca nüsxədə");

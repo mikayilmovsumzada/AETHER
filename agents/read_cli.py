@@ -3,8 +3,10 @@
 import json
 import os
 import re
+from pathlib import Path
 
 from . import discovery
+from .errors import AetherError
 
 # Windows PowerShell reads UTF-8 files without a BOM as the old code page and adds a BOM when it writes them.
 WINDOWS_TEXT = (
@@ -15,7 +17,7 @@ WINDOWS_TEXT = (
     "because they change the encoding. Keep the existing BOM state and line endings."
 )
 
-_READ_TOOLS = {"Read", "Grep", "Glob"}
+_READ_TARGETS = {"Read": "file_path", "Grep": "path", "Glob": "path"}
 _TOKEN_COUNTS = (
     "input_tokens", "output_tokens", "cached_input_tokens",
     "cache_read_input_tokens", "cache_creation_input_tokens",
@@ -85,15 +87,44 @@ def arguments(provider, executable, model, effort):
     return [*args, "-"]
 
 
-def parse(provider, record, has_text):
+def _tool(name, summary, cwd, target):
+    """Only attach a structured target. Never forward the rest of a tool's input."""
+    fields = {"name": name, "summary": summary}
+    if not cwd or not isinstance(target, str) or not target.strip() or redact(target) != target:
+        return fields
+
+    # files imports agents during startup. Reuse its path policy at event time.
+    from files.service import _parts, _unsafe
+
+    try:
+        root = Path(cwd)
+        path = Path(target.replace("\\", "/"))
+        relative = path.relative_to(root) if path.anchor else path
+        label = relative.as_posix()
+        if redact(label) != label:
+            return fields
+        current = root
+        for part in _parts(label):
+            current = current / part
+            if _unsafe(current.lstat()):
+                return fields
+        # Windows short names can conceal a closed name even on ordinary files.
+        if current.resolve(strict=True) == current:
+            fields["path"] = label
+    except (AetherError, OSError, ValueError, RuntimeError):
+        pass  # Keep the tool event even if the target cannot be verified.
+    return fields
+
+
+def parse(provider, record, has_text, cwd=None):
     """Yalnız interfeysdə göstəriləcək sahələri qaytarır."""
     if provider == "claude":
-        yield from _parse_claude(record, has_text)
+        yield from _parse_claude(record, has_text, cwd)
     else:
-        yield from _parse_codex(record)
+        yield from _parse_codex(record, cwd)
 
 
-def _parse_claude(record, has_text):
+def _parse_claude(record, has_text, cwd):
     event = record.get("type")
     if event == "assistant":
         message = record.get("message")
@@ -107,8 +138,10 @@ def _parse_claude(record, has_text):
                 yield from _text(block.get("text"))
             elif block.get("type") == "tool_use":
                 name = block.get("name")
-                if isinstance(name, str) and name in _READ_TOOLS:
-                    yield "tool", {"name": name, "summary": "Fayllara baxış"}
+                if isinstance(name, str) and name in _READ_TARGETS:
+                    inputs = block.get("input")
+                    target = inputs.get(_READ_TARGETS[name]) if isinstance(inputs, dict) else None
+                    yield "tool", _tool(name, "Fayllara baxış", cwd, target)
     elif event == "result":
         ok = record.get("subtype") == "success" and record.get("is_error", False) is False
         if ok and not has_text:
@@ -116,7 +149,7 @@ def _parse_claude(record, has_text):
         yield "result", {"ok": ok, "usage": _usage(record.get("usage"))}
 
 
-def _parse_codex(record):
+def _parse_codex(record, cwd):
     event = record.get("type")
     if event == "turn.completed":
         yield "result", {"ok": True, "usage": _usage(record.get("usage"))}
@@ -130,7 +163,8 @@ def _parse_codex(record):
         if event == "item.completed" and kind == "agent_message":
             yield from _text(item.get("text"))
         elif event == "item.started" and kind == "command_execution":
-            yield "tool", {"name": "command_execution", "summary": "Sandbox-da əmr"}
+            target = item.get("file_path", item.get("path"))
+            yield "tool", _tool(kind, "Sandbox-da əmr", cwd, target)
 
 
 def _text(text):

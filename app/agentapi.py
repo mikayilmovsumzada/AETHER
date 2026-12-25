@@ -20,6 +20,7 @@ SECRET = re.compile(
     r"|(?<![a-z])(?:password|passwd|secret|token|api[_ -]?key|şifrə|parol)\s*[:=]\s*\S+"
 )
 LISTED = 200  # runs shown in the journal at once; the sums cover all of them
+LOOKED = 12  # files named per run in the journal, the rest are only counted
 MODES = ("read", "write", "work")  # write: in a copy of its own, every step out of it waits for the person; work: in the folder itself
 
 
@@ -280,7 +281,7 @@ class Agents:
 
     def watch(self, run_id):
         """Waits for the end of a run so that the journal gets it even when no page is looking."""
-        seen, tools = 0, {}
+        seen, tools, looked = 0, {}, {}  # `looked` keeps the order and drops repeats
         while True:
             try:
                 new = self.call("events", run_id, after=seen)
@@ -288,16 +289,19 @@ class Agents:
                 return
             for event in new:
                 seen = event["seq"]
-                if event["type"] == "tool":  # how often it looked at something, not what it saw
+                if event["type"] == "tool":  # how often and where it looked, not what it saw
                     name = str(event.get("name"))[:40]
                     tools[name] = tools.get(name, 0) + 1
+                    if isinstance(event.get("path"), str) and event["path"] != ".":
+                        looked[event["path"][:300]] = True
                 if event["type"] == "approval":
                     with self.lock:
                         if event["approval_id"] not in self.decided:
                             self.waiting.setdefault(run_id, set()).add(event["approval_id"])
                 if event["type"] == "finished":
                     self.waiting.pop(run_id, None)
-                    return self.write("finish", run_id, status=event.get("status"), usage=event.get("usage"), tools=tools)
+                    return self.write("finish", run_id, status=event.get("status"), usage=event.get("usage"), tools=tools,
+                                      looked=list(looked)[:LOOKED], looked_more=max(0, len(looked) - LOOKED))
             time.sleep(0.4)
 
     def events(self, run_id, after):
@@ -402,9 +406,11 @@ class Agents:
             elif line.get("event") in ("allow", "decline") and run_id in found:
                 found[run_id]["decisions"].append({"allowed": line["event"] == "allow", "action": line.get("action"), "what": line.get("what")})
             elif line.get("event") == "finish" and run_id in found:
-                tools = line.get("tools")
+                tools, looked, more = line.get("tools"), line.get("looked"), line.get("looked_more")
                 found[run_id].update(ended=ts, status=line.get("status"), tokens=tokens(line.get("usage")),
-                                     tools=tools if isinstance(tools, dict) else None)
+                                     tools=tools if isinstance(tools, dict) else None,
+                                     looked=[p for p in looked if isinstance(p, str)] if isinstance(looked, list) else [],
+                                     looked_more=more if isinstance(more, int) else 0)
         sums = {}
         for run in found.values():
             row = sums.setdefault((run["provider"], run["model"]), {

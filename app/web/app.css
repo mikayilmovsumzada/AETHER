@@ -73,7 +73,7 @@ body.side #corner,body.nexus #corner,body.infiles #corner,body:has(#info:not([hi
 #a-stop{padding:4px 12px;border-radius:2px;border:1px solid #ff6b6b;color:#ffb0a6}
 #a-out{flex:1;min-height:140px;overflow:auto;-webkit-user-select:text;user-select:text}
 #a-out .answer{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0}
-#a-out .step{font-size:11.5px;color:var(--soft);padding:2px 0}
+#a-out .step{font-size:11.5px;color:var(--soft);padding:2px 0;overflow-wrap:anywhere}
 #a-out .step.bad{color:#ffb0a6}
 #a-out .step.end{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 @media(min-width:901px){body.side #cmd{width:min(480px,calc(100vw - var(--left) - 460px))}body.side #tools kbd{display:none}body.side #tools button{padding-left:9px;padding-right:9px}}
