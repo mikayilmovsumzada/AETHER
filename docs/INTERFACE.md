@@ -1,0 +1,59 @@
+# Interface between `app/` (Claude Code) and `agents/`, `files/` (Codex)
+
+Draft v0.1. To change it, write the proposal in `.ai-context/TASKS.md` first.
+
+`agents` and `files` are plain Python packages. The app imports them; they open no ports and draw no UI.
+All values are JSON-serialisable (dict, list, str, int, float, bool, None). Errors raise `AetherError(code, message)`,
+defined in `agents/errors.py` and reused by `files`.
+
+## agents
+
+```python
+providers() -> [ {"id": "claude" | "codex" | "antigravity", "name": str, "available": bool, "reason": str,
+                  "models": [ {"id": str, "efforts": [str], "default_effort": str, "write": bool} ]} ]
+start(provider, model, effort, prompt, cwd, mode="read") -> run_id        # mode: "read" | "write"
+events(run_id, after=0) -> [event]                                       # only events with seq > after
+approve(run_id, approval_id, allow: bool)
+stop(run_id)
+runs() -> [ {"run_id", "provider", "model", "effort", "status", "started", "finished", "cwd", "title"} ]
+```
+
+`event = {"seq": int, "ts": float, "run_id": str, "type": str, ...}`
+
+| type | extra fields |
+|---|---|
+| `started` | `provider`, `model`, `effort`, `mode` |
+| `text` | `text` |
+| `tool` | `name`, `summary` |
+| `file` | `path`, `change` (`created`, `edited`, `deleted`) |
+| `approval` | `approval_id`, `action`, `detail` |
+| `error` | `message` |
+| `finished` | `status` (`ok`, `failed`, `stopped`), `usage` (dict or None) |
+
+Rules:
+- Effort and model lists come from each provider, never one shared list.
+- `read` mode cannot change files (Claude `--permission-mode plan`, Codex `--sandbox read-only`), and a test proves it.
+- `write` is offered only if the provider can ask for approval through this interface; each write run works in its own
+  git worktree, so the user reviews the changes before they reach the main copy.
+- Start processes with an argument list, never a shell string; the prompt goes through stdin.
+- No secrets in events, logs or errors. Each tool signs in with its own login; AETHER stores no keys.
+
+## files
+
+```python
+roots() -> [ {"id", "path", "writable": bool} ]
+tree(root_id, path="") -> [ {"name", "path", "dir": bool, "size", "modified", "closed": bool} ]
+read(root_id, path, limit=200_000) -> {"text", "truncated": bool}
+propose(root_id, ops) -> {"plan_id", "ops", "warnings"}     # op: move | rename | delete | mkdir | write
+apply(plan_id) -> {"done", "failed"}                        # the app calls this only after the user clicks approve
+```
+
+Rules:
+- Every path is resolved and must stay inside its root (`..`, symlinks and junctions cannot escape).
+- Closed files are listed by name only: `.env*`, `.dev.vars*`, databases, keys, `.ai-context/private/`, `BurPro/`.
+- `delete` moves to `data/trash/`, it never erases.
+- `propose` changes nothing.
+
+## app (for reference)
+Local server on `127.0.0.1` with a per-start token and Host/Origin checks. It records every run, approval and file
+operation in `data/journal.jsonl` (the Audit module).
