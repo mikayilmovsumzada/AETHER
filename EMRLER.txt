@@ -18,6 +18,10 @@ BAŞ VƏ BEYİN
   Hər qovluğun öz agentləri var: geri qayıdanda onlar yerində olur. Agent işləyəndə qovluq dəyişmir.
   Bütöv disk, istifadəçi qovluğu və sistem qovluqları seçilmir, içindəki qovluğu seçin.
 
+FAYLLARI UZANTIYA GÖRƏ SEÇMƏK
+  Qovluğun fayl siyahısında «Filtr» basın, istədiyiniz qədər uzantı seçin. «Təmizlə» hamısını qaytarır.
+  Filtr yalnız seçdiyiniz qovluqda qalır. ZIP də yalnız seçilən uzantıları endirir.
+
 APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
   tap <ad>      faylı axtarır
   aç <ad>       layihəni və ya faylı açır

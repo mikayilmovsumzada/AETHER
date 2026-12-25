@@ -16,6 +16,9 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `master.py` + `web/root.js` — əsas qovluq (`GET /api/roots`, `POST /api/root`). Seçim `cortex/root.txt`-yə yazılır, server yenidən açılmır. Səhifə yalnız
   əvvəl açılmış qovluğu (`data/folders.json`) adla seçə bilər, yenisi Windows-un öz pəncərəsindən gəlir. Agent işləyəndə və ya növbədə iş olanda keçid olmur.
   Hər əsas qovluğun öz agentləri var (kartda `root`). Test: `app.test_master`.
+- `rest.py` — xəritənin buraxdığı qovluqlar (`GET /api/rest`, `?path=`): fayl siyahısında «xəritədə yoxdur» sətirləri, hər dəfə bir səviyyə oxunur.
+  Keçidlər göstərilmir, bağlı adlar (`.env`, `.git`, açarlar, bazalar) yalnız adla görünür. Test: `app.test_rest`.
+- Uzantı filtri: `extFilter` (`cortex/src/app.js`), hər iki fayl siyahısı istifadə edir. Seçim qovluğa bağlıdır, ZIP `?e=` ilə süzülür.
 - `undo.py` — geri qaytarma. Sərbəst işdən əvvəl və sonra qovluq öz Git-ində `refs/aether/<iş>/`-də saxlanır (budaq, index və adi push toxunulmur,
   son 20 iş qalır). `GET /api/undo?run=` planı göstərir, `POST /api/undo` onu edir. Sonradan dəyişən fayla toxunmur. Bağlı fayllar, Git-in saxlamadıqları
   (video, render) və 100 MB-dan böyük fayllar qorunmur; Git-i olmayan qovluqda geri qaytarma yoxdur. Test: `app.test_undo`.

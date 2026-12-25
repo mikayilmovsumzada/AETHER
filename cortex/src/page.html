@@ -149,7 +149,17 @@ body:not(.clean) #toast{top:68px}
 #zip:hover{background:#fff}
 #fwarn{display:none;margin:0 0 12px;color:#ffd34d}
 .nofiles #fwarn{display:block}
-#files .find{margin:0 0 8px}
+.frow{display:flex;gap:8px;margin:0 0 8px}.frow .find{flex:1}
+#files .find{margin:0}
+.extb{flex:none;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:2px;white-space:nowrap}
+.extb:hover,.exts button:hover{border-color:var(--pulse)}
+.extb.on{border-color:var(--pulse);color:var(--pulse)}
+.exts{display:flex;flex-wrap:wrap;gap:6px;max-height:min(196px,30vh);overflow:auto;margin:0 0 8px;scrollbar-width:thin;scrollbar-color:rgba(170,205,196,.3) transparent}
+.exts[hidden],.extb[hidden]{display:none}
+.exts button{display:flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:2px;font-size:12px;overflow-wrap:anywhere}
+.exts small{color:var(--soft);font-size:11px}
+.exts [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#050807}.exts [aria-pressed=true] small{color:#40504b}
+.exts .wipe{border-style:dashed}
 #tree{flex:1;overflow:auto;padding:0 8px 10px;scrollbar-width:thin;scrollbar-color:rgba(170,205,196,.3) transparent}
 .fr{display:flex;align-items:center;border-radius:2px;padding-left:calc(var(--d) * 18px)}
 .fr:hover{background:rgba(170,205,196,.1)}
@@ -167,13 +177,16 @@ body:not(.clean) #toast{top:68px}
 .ic i{font:600 11.5px var(--mono)}
 button.ic{color:var(--ink)}button.ic:hover{background:rgba(170,205,196,.18)}
 .dir .ic{min-width:68px}
-.shut .fm{cursor:default}.shut b{color:var(--soft)}
+.shut .fm{cursor:default}.shut b{color:var(--soft)}.rest b{color:var(--soft);font-weight:400}
 @media(max-width:900px){#files{left:8px;right:8px;top:8px;bottom:8px;width:auto;z-index:7}
 #files .find input{font-size:16px}
+.exts button{min-height:38px}.exts{max-height:min(196px,26vh)}
 #tree{padding:0 4px 8px}
 .fr{padding-left:calc(var(--d) * 12px)}
 .ft{flex-direction:column;gap:1px}.ft b{flex:none;max-width:100%}.ft small{max-width:100%;text-align:left}}
 body.infiles #toast{top:auto;bottom:26px}
+/* a phone on its side: the whole panel scrolls, or the list would have no room */
+@media(max-height:520px){#files{overflow:auto}#files header,#tree{flex:none}#tree{overflow:visible}}
 #jobs{position:fixed;right:20px;bottom:20px;z-index:8;width:min(340px,calc(100vw - 24px));display:grid;gap:8px}
 .job{background:var(--solid);border:1px solid var(--line);border-radius:2px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-variant-numeric:tabular-nums}
 .job b{font-weight:600;overflow-wrap:anywhere}.job button{width:36px;height:36px;margin:-7px -8px -7px 0;font-size:20px;color:var(--soft);border-radius:2px}.job button:hover{color:var(--ink);background:rgba(170,205,196,.14)}

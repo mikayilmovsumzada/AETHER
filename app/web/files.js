@@ -21,13 +21,14 @@ panel.innerHTML = `
   <div id="f-tools"></div>
   <form id="f-name" autocomplete="off" hidden><input type="text" maxlength="200" spellcheck="false"><button type="button" class="no">Ləğv et</button><button type="submit" class="yes">Davam</button></form>
   <p id="f-msg" role="status"></p>
+  <div id="f-ext"></div>
   <ul id="f-list"></ul>
   <section id="f-edit" aria-label="Mətn redaktoru" hidden><h3></h3><p></p><textarea spellcheck="false" wrap="soft"></textarea><div class="ask"><button type="button" class="no">Bağla</button><span></span><button type="button" class="yes">Dəyişikliyə bax</button></div></section>
   <section id="f-plan" aria-label="Təsdiq" hidden></section>`;
 document.body.append(panel);
 const $ = (s) => panel.querySelector(s), list = $("#f-list"), tools = $("#f-tools"), form = $("#f-name"), input = $("#f-name input"), sheet = $("#f-plan"), editor = $("#f-edit"), area = $("#f-edit textarea");
 
-const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, root: saved.root, path: saved.path, said: saved.said, draft: saved.draft?.private ? null : saved.draft })); } catch { /* not kept */ } };
+const save = () => { saved.filters = [...filters].map(([k, on]) => [k, [...on]]); try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, root: saved.root, path: saved.path, filters: saved.filters, said: saved.said, draft: saved.draft?.private ? null : saved.draft })); } catch { /* not kept */ } };
 // The message is kept: the map reloads the page by itself a moment after files change.
 const tell = (text, bad) => { saved.said = text ? [text, !!bad] : null; $("#f-msg").textContent = text || ""; $("#f-msg").classList.toggle("bad", !!bad); save(); };
 const api = async (path, body) => {
@@ -45,6 +46,11 @@ const summary = (ops) => { const n = {}; ops.forEach((o) => { n[verb(o)] = (n[ve
 
 /* ---------- the folder ---------- */
 let wide = false;
+// The filter belongs to one folder. What it hides must not stay selected: nobody should delete a file they cannot see.
+const filters = new Map(saved.filters?.map(([k, on]) => [k, new Set(on)]) || []), spot = () => `${data.root}:${data.path}`;
+const fits = (e) => { const on = filters.get(spot()); return e.dir || !on?.size || on.has(B.extOf(e.name)); };
+const picker = B.extFilter((next) => { next.size ? filters.set(spot(), next) : filters.delete(spot()); data.entries.forEach((e) => { if (!fits(e)) picked.delete(e.path); }); save(); draw(); list.scrollTop = 0; });
+$("#f-ext").append(picker.b, picker.pane);
 const free = (e) => !e.closed && !e.fixed && root()?.writable;
 const draw = () => {
   if (!data) return;
@@ -56,7 +62,10 @@ const draw = () => {
   path.scrollLeft = path.scrollWidth;
   const hidden = !!plan || !!naming || !!edit; list.hidden = path.hidden = !!plan || !!edit; tools.hidden = hidden; editor.hidden = !edit || !!plan;
   if (panel.classList.toggle("wide", !!edit) !== wide) { wide = !wide; B.reframe(); } form.hidden = !naming; sheet.hidden = !plan;
-  list.replaceChildren(...(bins ? bins.map(bin) : data.entries.map(row)));
+  const seen = bins ? [] : data.entries.filter(fits), box = $("#f-ext"); box.hidden = hidden || !!bins || !!moving;
+  if (!box.hidden) picker.set(data.entries.filter((e) => !e.dir).map((e) => e.name), filters.get(spot()) || new Set());
+  list.replaceChildren(...(bins ? bins.map(bin) : seen.map(row)));
+  if (!bins && data.entries.length && !seen.length) list.append(el("li", "none", "Bu uzantıda fayl yoxdur."));
   if (!(bins || data.entries).length) list.append(el("li", "none", bins ? "Zibil boşdur." : "Bu qovluq boşdur."));
   bar();
 };
@@ -105,6 +114,7 @@ const go = async (path, id = data?.root ?? saved.root, quiet) => {
   const mine = ++asked;
   try {
     const got = await api(`files?root=${encodeURIComponent(id || "")}&path=${encodeURIComponent(path)}`); if (mine !== asked) return;
+    if (data && data.path !== got.path) picker.shut();
     data = got; saved.root = got.root; saved.path = got.path; picked.clear(); naming = null; plan = null; bins = null;
     if (!quiet) tell(""); save(); draw(); list.scrollTop = 0;
   } catch (e) {
@@ -208,7 +218,7 @@ new MutationObserver(() => { if (!document.querySelector("#info").hidden) close(
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || panel.hidden) return;
   e.stopImmediatePropagation(); document.activeElement?.blur();
-  if (plan) back(); else if (edit) leave(); else if (naming || moving) { naming = moving = null; tell(""); draw(); } else if (picked.size) { picked.clear(); draw(); } else if (bins) go(data.path); else close();
+  if (plan) back(); else if (edit) leave(); else if (picker.close()) return; else if (naming || moving) { naming = moving = null; tell(""); draw(); } else if (picked.size) { picked.clear(); draw(); } else if (bins) go(data.path); else close();
 }, true);
 
 // The map reloads the page when files change, but not in the middle of a choice.

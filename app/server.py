@@ -31,6 +31,7 @@ import endir  # noqa: E402  the download part of CORTEX
 import fileapi  # noqa: E402
 import izle  # noqa: E402  only its cheap look at names, sizes and dates
 import master  # noqa: E402
+import rest  # noqa: E402
 import nexus as services  # noqa: E402
 
 HOST = "127.0.0.1"
@@ -79,6 +80,13 @@ class Map:
 
 def read(name):
     return (WEB / name).read_text(encoding="utf-8")
+
+
+def extension(path):
+    """The same rule as `extOf` on the page: empty for names like `LICENSE` and `.gitignore`."""
+    name = path.rsplit("/", 1)[-1]
+    k = name.rfind(".")
+    return name[k + 1:].lower() if 0 < k < len(name) - 1 else ""
 
 
 def inside(path):
@@ -138,10 +146,11 @@ class Handler(endir.Handler):
         if url.path.startswith("/api/"):
             return self.api(url.path[5:], parse_qs(url.query))
         what, path = url.path[:3], unquote(url.path[3:]).strip("/")
-        if what in ("/o/", "/f/") and path in self.server.map.current().files and inside(path):
+        if what in ("/o/", "/f/") and (path in self.server.map.current().files and inside(path) or rest.opens(path)):
             return self.send_one(path) if what == "/f/" else self.show(path)
         if what == "/z/":
-            files = [p for p in self.server.map.current().files if (not path or p.startswith(path + "/")) and inside(p)]
+            only = parse_qs(url.query, keep_blank_values=True).get("e")  # the extensions chosen in the filter
+            files = [p for p in self.server.map.current().files if (not path or p.startswith(path + "/")) and (not only or extension(p) in only) and inside(p)]
             if files:
                 return self.send_folder(path, sorted(files))
         return self.refuse(404, "Bu fayl və ya qovluq yoxdur, ya da bağlıdır.")
@@ -199,6 +208,8 @@ class Handler(endir.Handler):
             return self.answer(agents.runs)
         if what == "roots":
             return self.answer(self.server.master.info)
+        if what == "rest":
+            return self.answer(lambda: rest.look(query["path"][0]) if "path" in query else rest.tops())
         if what == "files":
             return self.answer(lambda: self.server.files.look(query.get("root", [""])[0], query.get("path", [""])[0]))
         if what == "text":

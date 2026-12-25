@@ -210,6 +210,7 @@ body:has(#agents.review) #cmd,body:has(#agents.review) #tools,body:has(#agents.r
 #f-roots button[aria-pressed=true],#fs .yes{background:var(--ink);border-color:var(--ink);color:#050807;font-weight:600}
 #f-tools .del{border-color:rgba(255,107,107,.6);color:#ffb0a6}
 #fs .yes.del{background:#ff8f85;border-color:#ff8f85;color:#1c0605}
+#f-ext .extb{min-height:32px;padding:0 12px;font-size:12px}#f-ext .exts{margin:8px 0 0}#f-ext:has(.extb[hidden]){display:none}
 #f-name{display:flex;gap:6px}
 #f-name input{flex:1;min-width:0;font:inherit;font-size:13px;color:var(--ink);background:var(--solid);border:1px solid var(--line);border-radius:2px;padding:6px 9px;-webkit-user-select:text;user-select:text}
 #f-name input:focus{border-color:var(--pulse);outline:0}

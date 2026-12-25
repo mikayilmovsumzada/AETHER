@@ -1,10 +1,12 @@
 """Who gets an answer from the AETHER server:  python -B -m unittest app.test_server"""
 import http.client
+import io
 import json
 import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -100,6 +102,16 @@ class ServerTest(unittest.TestCase):
         headers = self.get("/o/docs/page.html", self.cookie)[1]
         self.assertTrue(headers["Content-Type"].startswith("text/plain"))
         self.assertIn("sandbox", headers["Content-Security-Policy"])
+
+    def test_a_filtered_folder_is_zipped_filtered(self):
+        def names(query):
+            body = self.get("/z/docs" + query, self.cookie)[2]
+            return sorted(zipfile.ZipFile(io.BytesIO(body)).namelist())
+        self.assertEqual(names(""), ["docs/note.md", "docs/page.html"])
+        self.assertEqual(names("?k=&e=md"), ["docs/note.md"])
+        self.assertEqual(names("?k=&e=md&e=html"), ["docs/note.md", "docs/page.html"])
+        self.assertEqual(self.get("/z/docs?e=", self.cookie)[0], 404)
+        self.assertEqual([server.extension(p) for p in ("a/B.PNG", "a.b/LICENSE", ".gitignore", "x.", "a.tar.gz")], ["png", "", "", "", "gz"])
 
     def test_closed_and_outside_files(self):
         for path in ("/o/.env", "/f/.env", "/o/../outside.txt", "/o/..%2foutside.txt", "/o/docs/..%2f..%2foutside.txt"):
