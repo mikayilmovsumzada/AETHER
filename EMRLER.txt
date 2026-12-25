@@ -1,0 +1,43 @@
+﻿AETHER - ƏMRLƏR
+(PowerShell-də, AETHER qovluğunda işlədilir)
+
+İŞƏ SALMAQ
+  .\AETHER.bat
+      AETHER-i açır (Chrome və ya Edge pəncərəsi). Qara pəncərəni bağlayanda dayanır.
+  .\AETHER.bat --root "C:\Users\user\Desktop\NexusWeb"
+      Xəritədə başqa qovluğu göstərir (yalnız bu dəfə). Daimi etmək üçün yolu cortex\root.txt faylına yazın.
+  .\AETHER.bat --no-open
+      Pəncərə açmır, yalnız ünvanı yazır.
+
+BAŞ VƏ BEYİN
+  başa klik     beyni yandırır (fayllar və qovluqlar görünür)
+  kənara klik / Esc     bir addım geri, sonda yenə baş
+
+APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
+  tap <ad>      faylı axtarır
+  aç <ad>       layihəni və ya faylı açır
+  geri          bir addım geri (açılan faylı bağlayır, sonra beyni söndürür)
+  beyin         beyni yandırır
+  qalaktika / zaman      başqa görünüş
+  kömək         əmrləri göstərir
+  agentlər      agent panelini açır (sağ yuxarıdakı «Agentlər» düyməsi də eynidir)
+  codex-ə tapşır: <mətn>   tapşırığı panelə yazır (claude üçün: claude tapşır: <mətn>); göndərməyi siz basırsınız
+
+AGENT PANELİ
+  Claude və ya Codex, model, effort və qovluq seçin, tapşırığı yazın, Ctrl+Enter və ya «Göndər».
+  Hələlik yalnız oxuma: agent faylları dəyişmir. «Dayandır» işləyən tapşırığı kəsir.
+
+YOXLAMALAR
+  python -B -m unittest app.test_server
+      Serverin açarsız heç nə vermədiyini yoxlayır.
+  python -B -m unittest agents.test_discovery
+      Agent və model siyahısını yoxlayır (Codex yazıb).
+  python -B -m unittest agents.test_runner
+      Oxuma rejimini saxta CLI ilə yoxlayır (Codex yazıb).
+
+AGENTLƏRİN GİRİŞİ (bir dəfə; vaxtı bitəndə təkrar)
+  & "$env:USERPROFILE\.local\bin\claude.exe" auth login
+      Claude CLI-yə hesabınızla giriş (AETHER-dəki Claude agenti bunu işlədir).
+
+CODEX-Ə TAPŞIRIQ VERMƏK (hər sessiyada bir tapşırıq; bunu Codex-ə göndərin)
+  C:\Users\user\Desktop\AETHER\CODEX-PROMPT.md faylını oxu və oradakı tapşırığı yerinə yetir.

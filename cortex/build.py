@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+DATA = HERE.parent / "data"  # AETHER's journal: not shown and not watched
 # The folder the map shows: the path written in root.txt beside this file, else the folder above (AETHER).
 _CHOSEN = HERE / "root.txt"
 ROOT = Path(_CHOSEN.read_text(encoding="utf-8-sig").strip()).resolve() if _CHOSEN.is_file() else HERE.parent
@@ -120,7 +121,7 @@ def kind(name):
 def scan():
     files = []
     for base, dirs, names in os.walk(ROOT):
-        dirs[:] = sorted(d for d in dirs if not skip(d))
+        dirs[:] = sorted(d for d in dirs if not skip(d) and Path(base, d) != DATA)
         for n in sorted(names):
             p = Path(base, n)
             try:
@@ -246,7 +247,7 @@ def links(files):
     return [[i, j, t] + ([label] if label else []) for (i, j), (t, label) in found.items()]
 
 
-def compose(files, online=False):
+def compose(files, online=False, extra=None):
     """The page and its data. The online page carries no key and links to the Worker instead of this computer."""
     groups = active_groups(files)
     for f in files:
@@ -263,6 +264,7 @@ def compose(files, online=False):
     }
     page = (HERE / "src" / "page.html").read_text(encoding="utf-8")
     app = (HERE / "src" / "app.js").read_text(encoding="utf-8")
+    data.update(extra or {})  # the AETHER app serves the page itself and says so here
     # What an open page compares: changes with the files, links or the map's own code, not with sizes and dates.
     shape = [[(f["p"], f.get("h", "")) for f in files], edges, data["groups"], page, app]
     data["v"] = hashlib.sha1(json.dumps(shape, ensure_ascii=False).encode()).hexdigest()[:12]
@@ -290,6 +292,8 @@ def compose(files, online=False):
 
 
 def main():
+    if sys.stdout:  # a redirected old-code-page console must not crash on "ə"
+        sys.stdout.reconfigure(errors="replace")
     page, data = compose(scan())
     if "--stats" in sys.argv:
         stats(data)

@@ -1,0 +1,126 @@
+"""Oxuma rejimi üçün CLI arqumentləri və hadisə formatları."""
+
+import os
+import re
+
+from . import discovery
+
+_READ_TOOLS = {"Read", "Grep", "Glob"}
+_TOKEN_COUNTS = (
+    "input_tokens", "output_tokens", "cached_input_tokens",
+    "cache_read_input_tokens", "cache_creation_input_tokens",
+)
+_CREDENTIAL = re.compile(
+    r"(?im)((?<![\w.-])[\w.-]*(?:password|passwd|secret|token|api[_ -]?key|authorization|"
+    r"credential|connection[_ -]?string|private[_ -]?key)[\w.-]*[\"']?[ \t]*[:=][ \t]*)"
+    r"[^\r\n]+"
+)
+_TOKEN = re.compile(
+    r"(?i)\b(?:bearer[ \t]+[\w.~+/=-]+|"
+    r"(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[\w-]+|"
+    r"eyJ[\w-]+\.[\w-]+\.[\w-]+)\b"
+)
+_PRIVATE_KEY = re.compile(r"-----BEGIN [^\r\n]*PRIVATE KEY-----.*?(?:-----END [^\r\n]*PRIVATE KEY-----|\Z)", re.S)
+
+
+def selection(provider):
+    if provider == "claude":
+        return discovery._find_claude(), discovery._claude_models
+    if provider == "codex":
+        return discovery._find_codex(), discovery._codex_models
+    return None, None
+
+
+def arguments(provider, executable, model, effort):
+    if provider == "claude":
+        args = [
+            executable, "--print", "--verbose", "--output-format", "stream-json",
+            "--no-session-persistence", "--permission-mode", "plan",
+            "--safe-mode", "--restricted", "--strict-mcp-config",
+            "--disallowedTools", "mcp__*", "--tools", "Read,Grep,Glob",
+            "--model", model,
+        ]
+        if effort:
+            args.extend(["--effort", effort])
+        return args
+
+    args = [
+        executable, "--ask-for-approval", "never", "exec", "--sandbox", "read-only",
+        "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+        "--ignore-rules", "--no-subagents", "--web-search", "disabled",
+        "--disable", "hooks", "--disable", "plugins", "--disable", "shell_snapshot",
+        "--disable", "memories", "--disable", "goals",
+        "-c", 'shell_environment_policy.inherit="core"',
+        "-c", "shell_environment_policy.ignore_default_excludes=false",
+        "-c", "allow_login_shell=false",
+        "--model", model,
+    ]
+    if os.name == "nt":
+        args.extend(["-c", "features.prefer_mxc=true", "-c", 'windows.sandbox="unelevated"'])
+    if effort:
+        args.extend(["--effort", effort])
+    return [*args, "-"]
+
+
+def parse(provider, record, has_text):
+    """Yalnız interfeysdə göstəriləcək sahələri qaytarır."""
+    if provider == "claude":
+        yield from _parse_claude(record, has_text)
+    else:
+        yield from _parse_codex(record)
+
+
+def _parse_claude(record, has_text):
+    event = record.get("type")
+    if event == "assistant":
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            return
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text":
+                yield from _text(block.get("text"))
+            elif block.get("type") == "tool_use":
+                name = block.get("name")
+                if isinstance(name, str) and name in _READ_TOOLS:
+                    yield "tool", {"name": name, "summary": "Fayllara baxış"}
+    elif event == "result":
+        ok = record.get("subtype") == "success" and record.get("is_error", False) is False
+        if ok and not has_text:
+            yield from _text(record.get("result"))
+        yield "result", {"ok": ok, "usage": _usage(record.get("usage"))}
+
+
+def _parse_codex(record):
+    event = record.get("type")
+    if event == "turn.completed":
+        yield "result", {"ok": True, "usage": _usage(record.get("usage"))}
+    elif event == "turn.failed":
+        yield "result", {"ok": False, "usage": None}
+    elif event in ("item.started", "item.completed"):
+        item = record.get("item")
+        if not isinstance(item, dict):
+            return
+        kind = item.get("type")
+        if event == "item.completed" and kind == "agent_message":
+            yield from _text(item.get("text"))
+        elif event == "item.started" and kind == "command_execution":
+            yield "tool", {"name": "command_execution", "summary": "Sandbox-da əmr"}
+
+
+def _text(text):
+    if isinstance(text, str) and text:
+        text = _PRIVATE_KEY.sub("[gizlədildi]", text)
+        text = _CREDENTIAL.sub(r"\1[gizlədildi]", text)
+        yield "text", {"text": _TOKEN.sub("[gizlədildi]", text)}
+
+
+def _usage(value):
+    if isinstance(value, dict):
+        return {
+            key: value[key] for key in _TOKEN_COUNTS
+            if type(value.get(key)) is int and value[key] >= 0
+        }
+    return None

@@ -1,0 +1,276 @@
+"""AETHER: the local server. One page, the digital head in the middle and CORTEX around it.
+
+    python app/server.py [--root FOLDER] [--port 47700] [--no-open]
+
+Only this computer can reach it (127.0.0.1). Every start makes a new key; the page opens with it and keeps it
+in a cookie. Nothing is written to the mapped folder and closed files (.env, keys, databases) are never handed out.
+"""
+import argparse
+import hmac
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import webbrowser
+from http.cookies import CookieError, SimpleCookie
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+APP = Path(__file__).resolve().parent
+WEB = APP / "web"
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(APP.parent / "cortex"), str(APP.parent), str(APP)]
+
+import agentapi  # noqa: E402
+import build  # noqa: E402
+import endir  # noqa: E402  the download part of CORTEX
+import izle  # noqa: E402  only its cheap look at names, sizes and dates
+
+HOST = "127.0.0.1"
+PORT = 47700
+# Shown in the browser as they are. Everything textual is sent as plain text, so no file can run as a page here.
+SHOWN = {
+    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif",
+    "ico": "image/x-icon", "mp4": "video/mp4", "webm": "video/webm", "mp3": "audio/mpeg", "wav": "audio/wav",
+    "m4a": "audio/mp4", "ogg": "audio/ogg", "pdf": "application/pdf",
+}
+PLAIN = build.TEXT | {"svg", "csv", "log", "bat", "jsonc", "cjs", "jsx", "sh", "yaml", "xml", "ini", "cfg", "srt", "vtt", "sql", "gitignore"}
+# The page carries its scripts inside itself; it may talk to this server and nowhere else.
+PAGE_POLICY = (
+    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+    "img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+FILE_POLICY = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
+
+
+class Map:
+    """The CORTEX page for the folder, built again only when something in it has changed."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.seen = None
+        self.page, self.version, self.files = "", "", frozenset()
+
+    def current(self):
+        with self.lock:
+            web = sorted((p.name, p.stat().st_mtime_ns) for p in WEB.iterdir() if p.is_file())
+            seen = (izle.look(), web)
+            if seen != self.seen:
+                files = build.scan()
+                page, data = build.compose(files, extra={
+                    "local": "", "key": "", "open": "/o/", "core": 1, "rootName": build.ROOT.name,
+                })
+                head, _, tail = page.rpartition("</body>")
+                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "control.js", "agents.js"))
+                page = head + scripts + "</body>" + tail
+                self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1)
+                self.version = data["v"]
+                self.files = frozenset(f["p"] for f in files if not build.CLOSED.search(f["p"]))
+                self.seen = seen
+            return self
+
+
+def read(name):
+    return (WEB / name).read_text(encoding="utf-8")
+
+
+def inside(path):
+    """A listed file may still be a link that leads out of the folder."""
+    try:
+        return Path(build.ROOT, path).resolve().is_relative_to(build.ROOT)
+    except OSError:
+        return False
+
+
+class Handler(endir.Handler):
+    def cookie(self):
+        return f"aether{self.server.server_port}"
+
+    def known(self):
+        try:
+            got = SimpleCookie(self.headers.get("Cookie", "")).get(self.cookie())
+        except CookieError:
+            return False
+        return bool(got) and hmac.compare_digest(got.value.encode(), self.server.token.encode())
+
+    def send(self, body, kind, policy=None):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if policy:
+            self.send_header("Content-Security-Policy", policy)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        # The Host check stops other sites from reaching this address under their own name.
+        if self.headers.get("Host") != f"{HOST}:{self.server.server_port}":
+            return self.refuse(403, "Bu ünvan yalnız bu kompüterdən açılır.")
+        given = parse_qs(url.query).get("t", [""])[0]
+        if url.path == "/" and given:
+            if not hmac.compare_digest(given.encode(), self.server.token.encode()):
+                return self.refuse(403, "Açar köhnəlib. AETHER-i AETHER.bat ilə yenidən açın.")
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"{self.cookie()}={self.server.token}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if not self.known():
+            return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
+        if url.path == "/":
+            return self.send(self.server.map.current().page.encode(), "text/html; charset=utf-8", PAGE_POLICY)
+        if url.path == "/versiya.js":
+            return self.send(f'window.brainVersion="{self.server.map.current().version}";\n'.encode(), "text/javascript")
+        if url.path == "/ok.js":
+            return self.send(b"window.brainFiles=1;", "text/javascript")
+        if url.path.startswith("/api/"):
+            return self.api(url.path[5:], parse_qs(url.query))
+        what, path = url.path[:3], unquote(url.path[3:]).strip("/")
+        if what in ("/o/", "/f/") and path in self.server.map.current().files and inside(path):
+            return self.send_one(path) if what == "/f/" else self.show(path)
+        if what == "/z/":
+            files = [p for p in self.server.map.current().files if (not path or p.startswith(path + "/")) and inside(p)]
+            if files:
+                return self.send_folder(path, sorted(files))
+        return self.refuse(404, "Bu fayl və ya qovluq yoxdur, ya da bağlıdır.")
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        """Starting and stopping agents. Only this app's own page may ask."""
+        port = self.server.server_port
+        self.close_connection = True  # a refused body must not be read as the next request
+        if self.headers.get("Host") != f"{HOST}:{port}" or not self.known():
+            return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
+        # Another local page shares the cookie (cookies ignore ports), so the sender's address is checked too.
+        if self.headers.get("Origin") != f"http://{HOST}:{port}" or not self.headers.get("Content-Type", "").startswith("application/json"):
+            return self.refuse(403, "Bu sorğu AETHER səhifəsindən gəlməyib.")
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+            if not 0 < size <= 65536:
+                raise ValueError
+            body = json.loads(self.rfile.read(size).decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            return self.refuse(400, "Sorğu oxunmadı və ya çox böyükdür.")
+        path = urlsplit(self.path).path
+        if path == "/api/start":
+            return self.answer(lambda: self.server.agents.start(body))
+        if path == "/api/stop":
+            return self.answer(lambda: self.server.agents.stop(body.get("run_id")))
+        return self.refuse(404, "Belə əməliyyat yoxdur.")
+
+    def api(self, what, query):
+        agents = self.server.agents
+        if what == "agents":
+            return self.answer(agents.info)
+        if what == "runs":
+            return self.answer(agents.runs)
+        if what == "events":
+            after = query.get("after", ["0"])[0]
+            if after.isdigit() and len(after) < 9:
+                return self.answer(lambda: agents.events(query.get("run", [""])[0], int(after)))
+        return self.refuse(404, "Belə əməliyyat yoxdur.")
+
+    def answer(self, work):
+        try:
+            status, data = 200, work()
+        except agentapi.Refused as e:
+            status, data = 400, {"code": e.code, "message": e.message}
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def show(self, path):
+        e = build.ext(path)
+        kind = SHOWN.get(e) or ("text/plain; charset=utf-8" if e in PLAIN else None)
+        if not kind:
+            return self.send_one(path)
+        try:
+            f = Path(build.ROOT, path).open("rb")
+        except OSError:
+            return self.refuse(404, "Fayl oxunmadı.")
+        with f:
+            left = f.seek(0, 2)
+            f.seek(0)
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(left))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if e != "pdf":  # the browser's PDF reader does not work inside a sandbox
+                self.send_header("Content-Security-Policy", FILE_POLICY)
+            self.end_headers()
+            while left and self.command != "HEAD":
+                part = f.read(min(left, 1 << 20))
+                if not part:
+                    self.close_connection = True
+                    break
+                self.wfile.write(part)
+                left -= len(part)
+
+
+def make(port=PORT, journal=None, agents=None):
+    server = endir.Server((HOST, port), Handler)
+    server.token = secrets.token_urlsafe(24)
+    server.map = Map()
+    server.agents = agentapi.Agents(journal or build.DATA / "journal.jsonl", agents)
+    return server
+
+
+def open_window(url):
+    """A window without tabs in Chrome or Edge; else the default browser."""
+    for base in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        for exe in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
+            found = Path(os.environ.get(base, "?"), exe)
+            if found.is_file():
+                return subprocess.Popen([str(found), f"--app={url}"])
+    return webbrowser.open(url)
+
+
+def main():
+    args = argparse.ArgumentParser(description="AETHER")
+    args.add_argument("--root", help="folder the map shows (default: cortex/root.txt, else AETHER itself)")
+    args.add_argument("--port", type=int, default=PORT)
+    args.add_argument("--no-open", action="store_true", help="only print the address")
+    for stream in (sys.stdout, sys.stderr):
+        if stream:  # a redirected old-code-page console must not crash on "ə"
+            stream.reconfigure(errors="replace")
+    a = args.parse_args()
+    if a.root:
+        build.ROOT = Path(a.root).resolve()
+    if not build.ROOT.is_dir():
+        sys.exit(f"Qovluq tapılmadı: {build.ROOT}")
+    try:
+        server = make(a.port)
+    except OSError:
+        sys.exit(f"{a.port} portu məşğuldur: AETHER artıq işləyir.")
+    server.map.current()
+    url = f"http://{HOST}:{server.server_port}/?t={server.token}"
+    print(f"AETHER işləyir. Xəritədəki qovluq: {build.ROOT}\n{url}\nBağlamaq üçün bu pəncərəni bağlayın.", flush=True)
+    if not a.no_open:
+        open_window(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.agents.stop_all()
+
+
+if __name__ == "__main__":
+    main()

@@ -44,7 +44,7 @@ def look():
                 for e in entries:
                     try:
                         if e.is_dir():
-                            if not build.skip(e.name):
+                            if not build.skip(e.name) and Path(e.path) != build.DATA:
                                 stack.append(e.path)
                         else:
                             s = e.stat()

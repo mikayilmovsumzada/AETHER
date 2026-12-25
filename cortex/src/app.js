@@ -132,6 +132,9 @@ for (let i = 0, g = 0; i < dustN; i++) {
 
 /* ---------- scene ---------- */
 const canvas = $("#sky");
+// AETHER shows the brain inside its digital head. It stays unlit until it is woken, then the head steps back.
+const CORE = !!D.core;
+let awake = false, glowK = CORE ? 0.3 : 1;
 let R;
 try { R = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }); } catch { $("#fail").hidden = false; throw new Error("WebGL yoxdur"); }
 R.setClearColor(new T.Color(0.0008 / 12.92, 0.0013 / 12.92, 0.0036 / 12.92), 1);
@@ -139,7 +142,7 @@ const scene = new T.Scene(), cam = new T.PerspectiveCamera(42, 1, 1, 2400), worl
 const ctl = new T.OrbitControls(cam, canvas);
 Object.assign(ctl, { enableDamping: true, dampingFactor: 0.07, minDistance: 14, maxDistance: 620, rotateSpeed: 0.55, zoomSpeed: 0.9, autoRotateSpeed: 0.45, autoRotate: !calm });
 const attr = (a, n) => new T.BufferAttribute(a, n);
-const uni = { uW: { value: new V(1, 0, 0) }, uPx: { value: 1 }, uT: { value: 0 }, uCut: { value: 1e9 }, uWarp: { value: 0 }, uG: { value: new Float32Array(G.length).fill(1) }, uDust: { value: 0.3 } };
+const uni = { uW: { value: new V(CORE ? 0 : 1, CORE ? 1 : 0, 0) }, uPx: { value: 1 }, uT: { value: 0 }, uCut: { value: 1e9 }, uWarp: { value: 0 }, uG: { value: new Float32Array(G.length).fill(1) }, uDust: { value: 0.3 } };
 const dustGeo = new T.BufferGeometry();
 dustGeo.setAttribute("position", attr(B[0], 3)); dustGeo.setAttribute("b1", attr(B[1], 3)); dustGeo.setAttribute("b2", attr(B[2], 3));
 dustGeo.setAttribute("g", attr(dustG, 1)); dustGeo.setAttribute("day", attr(dustT, 1));
@@ -153,7 +156,7 @@ const dust = new T.Points(dustGeo, new T.ShaderMaterial({ ...glow, uniforms: uni
   fragmentShader: `varying vec3 vC;varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.1,d)*vA;if(a<.004)discard;gl_FragColor=vec4(vC*a,a);}` }));
 dust.frustumCulled = false; world.add(dust);
 
-const pos = new Float32Array(A[0]), starA = new Float32Array(N).fill(1), goalA = new Float32Array(N).fill(1), hot = new Float32Array(N), goalH = new Float32Array(N);
+const pos = new Float32Array(A[CORE ? 1 : 0]), starA = new Float32Array(N).fill(1), goalA = new Float32Array(N).fill(1), hot = new Float32Array(N), goalH = new Float32Array(N);
 const base = F.map((f, i) => (/(kod|sənəd|konfiq)/.test(f.k) ? 2.5 : 1.75) + 1.05 * Math.log2(1 + deg[i]));
 const starGeo = new T.BufferGeometry();
 starGeo.setAttribute("position", attr(pos, 3)); starGeo.setAttribute("a", attr(starA, 1)); starGeo.setAttribute("h", attr(hot, 1));
@@ -188,16 +191,19 @@ const comp = new T.EffectComposer(R); comp.addPass(new T.RenderPass(scene, cam))
 const bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.62, 0.62, 0.12); comp.addPass(bloom); comp.addPass(new T.OutputPass());
 
 /* ---------- state ---------- */
-let shape = 0, W = [1, 0, 0], from = [1, 0, 0], morph = 1, sel = -1, grp = -1, hits = null, over = -1, cut = null, playing = false, fly = null, dirty = 1, last = performance.now(), idleAt = 0, small = false;
+let shape = CORE ? 1 : 0, W = [0, 1, 2].map((k) => +(k === shape)), from = [...W], morph = 1, sel = -1, grp = -1, hits = null, over = -1, cut = null, playing = false, fly = null, dirty = 1, last = performance.now(), idleAt = 0, small = false;
 const NAMES = ["Qalaktika", "Beyin", "Zaman"];
 const at = (i, a = pos) => new V(a[i * 3], a[i * 3 + 1], a[i * 3 + 2]);
 const shown = (i) => cut === null || days[i] <= cut;
 
+const dozing = () => CORE && shape === 1 && !awake;
 function goals() {
+  if (sel >= 0 || grp >= 0 || hits || cut !== null) awake = true;
   const near = new Set();
   if (sel >= 0) { near.add(sel); out[sel].forEach((l) => near.add(L[l][1])); inc[sel].forEach((l) => near.add(L[l][0])); }
   for (let i = 0; i < N; i++) {
     let a = 1; if (hits) a = hits.has(i) ? 1.15 : 0.06; else if (sel >= 0) a = near.has(i) ? 1.1 : 0.1; else if (grp >= 0) a = F[i].g === grp ? 1.1 : 0.12;
+    if (dozing()) a = 0.19;
     goalA[i] = a; goalH[i] = i === sel ? 1 : i === over ? 0.8 : (sel >= 0 && near.has(i)) || (hits && hits.has(i)) ? 0.28 : 0;
   }
   L.forEach((l, k) => {
@@ -206,7 +212,7 @@ function goals() {
     else if (sel >= 0) v = a === sel || b === sel ? (deg[sel] > 60 ? 0.34 : 0.62) : 0.008;
     else if (grp >= 0) v = F[a].g === grp && F[b].g === grp ? 0.2 : F[a].g === grp || F[b].g === grp ? 0.22 : 0.008;
     if (sel < 0) v *= clamp(4.2 / Math.sqrt(Math.max(deg[a], deg[b])), 0.2, 1);
-    goalL[k] = v;
+    goalL[k] = dozing() ? v * 0.12 : v;
   });
   dirty = 1; live = L.map((_, k) => k).filter((k) => sel >= 0 || grp >= 0 || hits ? goalL[k] > 0.03 : L[k][2] === 3 || F[L[k][0]].g !== F[L[k][1]].g || k % 4 === 0);
 }
@@ -241,8 +247,8 @@ function layout(dt) {
 }
 
 /* ---------- camera ---------- */
-const VIEW = [[0, 0.1, 1], [0.32, 0.16, 1], [0.12, 0.24, 1]], EXT = [[Math.max(...ctr.map((c, g) => Math.abs(c.x) + rad[g] * 1.14)), Math.max(...ctr.map((c, g) => Math.abs(c.y) + rad[g] * 1))], [69, 60], [112, 46]];
-function insets() { const s = innerWidth < 900; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : 40, b: s ? (($("#info").hidden) ? 120 : innerHeight * 0.44) : 60 }; }
+const VIEW = [[0, 0.1, 1], [0.32, 0.16, 1], [0.12, 0.24, 1]], EXT = [[Math.max(...ctr.map((c, g) => Math.abs(c.x) + rad[g] * 1.14)), Math.max(...ctr.map((c, g) => Math.abs(c.y) + rad[g] * 1))], CORE ? [88, 82] : [69, 60], [112, 46]];
+function insets() { const s = innerWidth < 900; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("agents") ? $("#agents").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
 let shift = [0, 0], shiftTo = [0, 0];
 function frame(ext) { const i = insets(), w = Math.max(200, innerWidth - i.l - i.r), h = Math.max(200, innerHeight - i.t - i.b), k = Math.tan(cam.fov * Math.PI / 360); return Math.max(ext[1] / (k * h / innerHeight), ext[0] / (k * cam.aspect * w / innerWidth)); }
 function go(target, dist, dirv, ms = 1300) {
@@ -250,12 +256,13 @@ function go(target, dist, dirv, ms = 1300) {
   fly = { t0: ctl.target.clone(), p0: cam.position.clone(), t1: target.clone(), p1: target.clone().add(d.multiplyScalar(dist)), s: performance.now(), ms: calm ? 1 : ms };
 }
 function place() { const i = insets(); shiftTo = [-(i.l - i.r) / 2, (i.b - i.t) / 2]; document.documentElement.style.setProperty("--shift", (i.l - i.r) / 2 + "px"); }
-function home(ms) { place(); go(new V(0, 0, 0), frame(EXT[shape]), VIEW[shape], ms); }
+function home(ms) { place(); go(new V(0, CORE && shape === 1 ? -6 : 0, 0), frame(EXT[shape]), VIEW[shape], ms); }
 function centre(list, a) { const c = new V(); list.forEach((i) => c.add(at(i, a))); c.multiplyScalar(1 / list.length); let r = 0; list.forEach((i) => (r += at(i, a).distanceTo(c))); return [c, r / list.length]; }
 
 function setShape(s) {
   if (s === shape && morph >= 1) return; from = [...W]; shape = s; morph = 0;
   document.querySelectorAll("#shapes button").forEach((b, i) => b.setAttribute("aria-pressed", i === s));
+  goals();
   if (sel >= 0) focusStar(sel); else if (grp >= 0) focusGroup(grp); else home(2100);
   if (document.body.classList.contains("clean")) toast(NAMES[s]);
 }
@@ -293,8 +300,9 @@ const DOWN = SVG('<path d="M9 2.5v8.2M5.6 7.6 9 11l3.4-3.4M3 14.8h12"/>'), CHEV 
 const VIEW_EXT = /\.(png|jpe?g|webp|gif|svg|ico|mp4|webm|mp3|wav|m4a|ogg|pdf|html?|txt|json|css|m?js)$/i;
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/"), dirOf = (p) => p.split("/").slice(0, -1).join("/");
 const TEXT_EXT = /\.(md|csv|log|jsonc|cjs|tsx?|jsx|py|ps1|bat|sh|ya?ml|toml|xml|ini|cfg|srt|vtt|sql|gitignore)$/i; // the Worker shows these as text
-const openUrl = (p) => (D.online ? "/o/" : "../") + enc(p), getUrl = (what, p) => D.online ? `/${what}/${enc(p)}` : `${D.local}/${what}/${enc(p)}?k=${D.key}`;
-const canOpen = (f) => !f.x && (VIEW_EXT.test(f.p) || (!!D.online && TEXT_EXT.test(f.p))) && !(D.online && f.s > WHOLE && !MEDIA.test(f.p));
+const ROOTNAME = D.rootName || "AETHER";
+const openUrl = (p) => (D.open || (D.online ? "/o/" : "../")) + enc(p), getUrl = (what, p) => D.online ? `/${what}/${enc(p)}` : `${D.local}/${what}/${enc(p)}?k=${D.key}`;
+const canOpen = (f) => !f.x && (VIEW_EXT.test(f.p) || (!!(D.online || D.open) && TEXT_EXT.test(f.p))) && !(D.online && f.s > WHOLE && !MEDIA.test(f.p));
 const WHOLE = 24 << 20, MEDIA = /\.(mp4|webm|mp3|wav|m4a|ogg)$/i; // online, bigger files come in parts: yukle.py
 let tree = null; // the open folder: { dir, open: Set, q, at }
 function ask(then) { if (D.online) { then?.(true); return; } const s = document.createElement("script"); window.brainFiles = 0; s.src = `${D.local}/ok.js?k=${D.key}&${Date.now()}`; const done = (ok) => { s.remove(); document.body.classList.toggle("nofiles", !ok); then?.(ok); }; s.onload = () => done(window.brainFiles === 1); s.onerror = () => done(false); document.head.append(s); }
@@ -352,9 +360,9 @@ function openFiles(dir, at = "", keep = null) {
   const node = branch(dir), first = !tree; if (!node.n) return; const dirs = allDirs(node);
   tree = { dir, node, at, q: keep?.q || "", open: new Set(keep ? keep.open : node.n <= 200 ? dirs : dirs.filter((p) => at.startsWith(p + "/"))) }; ask();
   const crumbs = $("#crumbs"), parts = dir ? dir.split("/") : []; crumbs.replaceChildren();
-  ["NexusWeb", ...parts].slice(0, -1).forEach((x, k) => { const b = el("button", "", x); b.onclick = () => openFiles(parts.slice(0, k).join("/")); crumbs.append(b, el("span", "", "/")); }); crumbs.hidden = !parts.length;
-  $("#fname").textContent = parts.at(-1) || "NexusWeb"; $("#fsum").textContent = `${node.n} fayl, ${size(node.s)}`; $("#fq").value = tree.q;
-  const all = $("#zip"); all.hidden = !node.free; all.lastElementChild.textContent = "Hamısını endir (ZIP)"; all.onclick = () => download("z", dir, (parts.at(-1) || "NexusWeb") + ".zip");
+  [ROOTNAME, ...parts].slice(0, -1).forEach((x, k) => { const b = el("button", "", x); b.onclick = () => openFiles(parts.slice(0, k).join("/")); crumbs.append(b, el("span", "", "/")); }); crumbs.hidden = !parts.length;
+  $("#fname").textContent = parts.at(-1) || ROOTNAME; $("#fsum").textContent = `${node.n} fayl, ${size(node.s)}`; $("#fq").value = tree.q;
+  const all = $("#zip"); all.hidden = !node.free; all.lastElementChild.textContent = "Hamısını endir (ZIP)"; all.onclick = () => download("z", dir, (parts.at(-1) || ROOTNAME) + ".zip");
   $("#files").hidden = false; document.body.classList.add("infiles"); if (first && !keep) aim(); else place(); $("#tree").scrollTop = 0; drawTree(); if (keep) $("#tree").scrollTop = keep.scroll; else $("#tree .at")?.scrollIntoView({ block: "center" });
 }
 function closeFiles() { if (!tree) return; tree = null; $("#files").hidden = true; document.body.classList.remove("infiles"); place(); }
@@ -386,7 +394,7 @@ function showInfo() {
     box.append(section("Bunlara bağlanır", out[sel], 1), section("Buna bağlananlar", inc[sel], 0));
   } else {
     const g = G[grp], m = members[grp]; box.append(el("h2", "", g.name), el("p", "about", g.about)); const kinds = {};
-    { const a = el("div", "acts"), b = el("button", "main", g.dir ? "Bütün fayllar" : "NexusWeb qovluğunun faylları"); b.onclick = () => openFiles(g.dir); a.append(b); box.append(a); }
+    { const a = el("div", "acts"), b = el("button", "main", g.dir ? "Bütün fayllar" : `${ROOTNAME} qovluğunun faylları`); b.onclick = () => openFiles(g.dir); a.append(b); box.append(a); }
      m.forEach((i) => (kinds[F[i].k] = (kinds[F[i].k] || 0) + 1));
     const cross = {}; L.forEach(([a, b]) => { const x = F[a].g, y = F[b].g; if (x !== y && (x === grp || y === grp)) { const o = x === grp ? y : x; cross[o] = (cross[o] || 0) + 1; } });
     fact("Fayl", m.length); fact("Həcm", size(m.reduce((s, i) => s + F[i].s, 0))); fact("İlk fayl", stamp(Math.min(...m.map((i) => F[i].t)))); fact("Son dəyişiklik", stamp(Math.max(...m.map((i) => F[i].m)))); box.append(dl, el("h3", "", "Fayl növləri"));
@@ -428,7 +436,7 @@ function labels() {
   const wide = (e) => (e._w ||= e.offsetWidth) || 90;
   nl.forEach(([i, e]) => { const [x, y, z] = proj(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), w = wide(e), ok = z < 1 && shown(i) && fits(x + 9, y - 10, w, 19); put(e, x + 9, y - 10, w, 19, ok ? 1 : 0); });
   gl.forEach((e, g) => {
-    if (shape === 2 || morph < 0.75 || sel >= 0 || hits || (cut !== null && !members[g].some(shown))) return put(e, -999, -999, 1, 1, 0);
+    if (shape === 2 || dozing() || morph < 0.75 || sel >= 0 || hits || (cut !== null && !members[g].some(shown))) return put(e, -999, -999, 1, 1, 0);
     const c = gc[shape][g], [x, y, z] = proj(c.x, c.y, c.z), w = wide(e), depth = cam.position.distanceTo(c) / cam.position.distanceTo(ctl.target); let yy = clamp(y - 12, 62, innerHeight - (innerWidth < 900 ? 150 : 96)), xx = clamp(x - w / 2, ins.l + 6, innerWidth - ins.r - w - 6);
     for (let k = 0; k < 5 && !fits(xx, yy, w, 24); k++) yy += k % 2 ? -26 * (k + 1) : 26 * (k + 1);
     put(e, xx, yy, w, 24, z > 1 || !fits(xx, yy, w, 24) ? 0 : grp >= 0 && grp !== g ? 0.25 : clamp(1.9 - depth, 0.45, 1));
@@ -452,7 +460,7 @@ canvas.addEventListener("pointerup", (e) => {
 /* ---------- growth replay ---------- */
 const ICON = { play: '<svg width="13" height="14" viewBox="0 0 13 14" fill="currentColor"><path d="M2 1.2v11.6L12 7z"/></svg>', pause: '<svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor"><path d="M1.5 1h3v12h-3zM7.5 1h3v12h-3z"/></svg>' };
 function showCut() { uni.uCut.value = cut === null ? 1e9 : cut; $("#play").innerHTML = playing ? ICON.pause : ICON.play; if (cut !== null) { $("#day").textContent = dayText(Math.floor(cut)); $("#seen").textContent = `${days.filter((d) => d <= cut).length} fayl`; $("#cut").value = axis(cut) * 1000; } dirty = 1; }
-function grow() { if (cut === null) { if (sel >= 0 || grp >= 0 || hits) clear(); $("#time").hidden = document.body.classList.contains("clean"); cut = d0 - 0.5; playing = true; } else if (cut >= d1 && !playing) { cut = d0 - 0.5; playing = true; } else playing = !playing; showCut(); }
+function grow() { awake = true; goals(); if (cut === null) { if (sel >= 0 || grp >= 0 || hits) clear(); $("#time").hidden = document.body.classList.contains("clean"); cut = d0 - 0.5; playing = true; } else if (cut >= d1 && !playing) { cut = d0 - 0.5; playing = true; } else playing = !playing; showCut(); }
 function endGrow() { cut = null; playing = false; $("#time").hidden = true; showCut(); }
 $("#play").onclick = grow; $("#stop").onclick = endGrow; $("#cut").oninput = (e) => { playing = false; cut = dayAt(e.target.value / 1000); showCut(); };
 
@@ -466,7 +474,7 @@ $("#b-shape").onclick = next; $("#b-grow").onclick = grow; $("#b-home").onclick 
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#q").focus(); $("#q").select(); return; }
   if (e.key === "Escape") { document.activeElement?.blur(); if (tree) leave(); else if (isClean()) clean(false); else if (cut !== null) endGrow(); else clear(); return; }
-  if (tree || e.ctrlKey || e.metaKey || e.altKey || /INPUT/.test(e.target.tagName) && e.target.type === "search") return;
+  if (tree || e.ctrlKey || e.metaKey || e.altKey || /INPUT/.test(e.target.tagName) && e.target.type === "search" || e.target.closest?.("textarea, select, #agents")) return;
   const k = e.key.toLowerCase(), f = { " ": next, g: grow, r: clear, c: () => clean(!isClean()), "/": () => $("#q").focus(), 1: () => setShape(0), 2: () => setShape(1), 3: () => setShape(2) }[k];
   if (f && !e.repeat) { e.preventDefault(); if (k === " ") document.activeElement?.blur(); f(); }
 });
@@ -476,22 +484,25 @@ let px = Math.min(devicePixelRatio || 1, 1.6), slow = 0;
 function resize() { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); R.setPixelRatio(px); R.setSize(innerWidth, innerHeight, false); comp.setPixelRatio(px); comp.setSize(innerWidth, innerHeight); uni.uPx.value = px * clamp(innerHeight / 800, 0.72, 1.4); gl.forEach((e) => (e._w = 0)); place(); }
 addEventListener("resize", () => { resize(); if (sel < 0 && grp < 0) home(400); });
 const o = new T.Color();
+const hooks = [];
 function tick(now) {
   requestAnimationFrame(tick); const dt = Math.min(0.3, (now - last) / 1000), real = now - last; last = now; uni.uT.value = calm ? 0 : now / 1000;
   if (real > 38 && real < 400) { if (++slow > 45 && px > 0.8) { px = Math.max(0.8, px * 0.8); slow = 0; resize(); } } else slow = Math.max(0, slow - 0.5);
   if (playing) { cut = dayAt(axis(cut) + dt / 15); if (cut >= d1) { cut = d1; playing = false; } showCut(); }
   layout(dt);
-  uni.uDust.value = 0.6 * W[0] + 1.0 * W[1] + 0.36 * W[2]; { const want = (0.62 * W[0] + 0.42 * W[1] + 0.5 * W[2]) * (sel >= 0 || grp >= 0 ? 0.62 : 1); bloom.strength += (want - bloom.strength) * 0.08; }
+  glowK += ((dozing() ? 0.3 : 1) - glowK) * (1 - Math.exp(-dt * 4));
+  uni.uDust.value = 0.6 * W[0] + 1.0 * W[1] * glowK + 0.36 * W[2]; { const want = (0.62 * W[0] + 0.42 * W[1] + 0.5 * W[2]) * (sel >= 0 || grp >= 0 ? 0.62 : 1); bloom.strength += (want - bloom.strength) * 0.08; }
   if (fly) { const t = Math.min(1, (now - fly.s) / fly.ms), k = t < 0.5 ? 4 * t ** 3 : 1 - Math.pow(-2 * t + 2, 3) / 2; ctl.target.lerpVectors(fly.t0, fly.t1, k); cam.position.lerpVectors(fly.p0, fly.p1, k); if (t >= 1) fly = null; }
-  ctl.autoRotate = !calm && !fly && now > idleAt && over < 0 && sel < 0; ctl.update();
+  ctl.autoRotate = !calm && !fly && now > idleAt && over < 0 && sel < 0; ctl.autoRotateSpeed = CORE && shape === 1 ? 0.45 * Math.cos(now / 9000) : 0.45; /* the head only sways */ ctl.update();
   const e = 1 - Math.exp(-dt * 6); shift[0] += (shiftTo[0] - shift[0]) * e; shift[1] += (shiftTo[1] - shift[1]) * e; cam.setViewOffset(innerWidth, innerHeight, shift[0], shift[1], innerWidth, innerHeight); cam.updateMatrixWorld();
   pulses.forEach((p, i) => {
     p.t += dt * p.v; if (p.t >= 1) { p.l = live.length ? live[Math.floor(Math.random() * live.length)] : -1; p.t = Math.random() * 0.2; p.v = 0.22 + Math.random() * 0.4; }
     const l = L[p.l], ok = l && morph >= 1 && shown(l[0]) && shown(l[1]), q = i * 3; if (!ok) { pulseCol[q] = pulseCol[q + 1] = pulseCol[q + 2] = 0; return; }
-    o.copy(col[F[l[0]].g]).lerp(col[F[l[1]].g], p.t); const f = Math.sin(Math.PI * p.t) * (sel >= 0 ? 0.95 : 0.6);
+    o.copy(col[F[l[0]].g]).lerp(col[F[l[1]].g], p.t); const f = Math.sin(Math.PI * p.t) * (sel >= 0 ? 0.95 : 0.6) * (dozing() ? 0.1 : 1);
     for (let j = 0; j < 3; j++) pulsePos[q + j] = pos[l[0] * 3 + j] + (pos[l[1] * 3 + j] - pos[l[0] * 3 + j]) * p.t; pulseCol[q] = o.r * f; pulseCol[q + 1] = o.g * f; pulseCol[q + 2] = o.b * f;
   });
   pulseGeo.attributes.position.needsUpdate = pulseGeo.attributes.color.needsUpdate = true;
+  hooks.forEach((f) => f(now, dt, W));
   comp.render(); if (!isClean()) labels();
 }
 /* ---------- keeping up with the disk ---------- */
@@ -501,11 +512,11 @@ let touched = 0, held = false;
 addEventListener("pointerup", () => (held = false), true);
 const anchor = () => sel >= 0 ? at(sel, A[shape]) : grp >= 0 ? centre(members[grp], A[shape])[0] : new V();
 function remember() {
-  try { sessionStorage.setItem("beyin", JSON.stringify({ shape, sel: sel >= 0 ? F[sel].p : null, grp: grp >= 0 ? G[grp].id : null, cam: cam.position.toArray(), aim: ctl.target.toArray(), at: anchor().toArray(), files: F.map((f) => f.p), scroll: [$("#info").scrollTop, $("#list").scrollTop], tree: tree && { dir: tree.dir, at: tree.at, q: tree.q, open: [...tree.open], scroll: $("#tree").scrollTop } })); } catch { /* the view starts over */ }
+  try { sessionStorage.setItem("beyin", JSON.stringify({ shape, awake, sel: sel >= 0 ? F[sel].p : null, grp: grp >= 0 ? G[grp].id : null, cam: cam.position.toArray(), aim: ctl.target.toArray(), at: anchor().toArray(), files: F.map((f) => f.p), scroll: [$("#info").scrollTop, $("#list").scrollTop], tree: tree && { dir: tree.dir, at: tree.at, q: tree.q, open: [...tree.open], scroll: $("#tree").scrollTop } })); } catch { /* the view starts over */ }
 }
 function recall() { try { const s = JSON.parse(sessionStorage.getItem("beyin")); sessionStorage.removeItem("beyin"); return s; } catch { return null; } }
 function check() {
-  if (document.hidden || held || performance.now() - touched < 2500 || hits || cut !== null || morph < 1 || fly || isClean() || window.assembling?.()) return;
+  if (document.hidden || held || performance.now() - touched < 2500 || hits || cut !== null || morph < 1 || fly || isClean() || window.assembling?.() || window.aetherHold?.()) return;
   const s = document.createElement("script"); s.src = "versiya.js?" + Date.now(); s.onerror = () => s.remove();
   s.onload = () => { s.remove(); const v = window.brainVersion; if (!v || v === D.v) return; try { if (sessionStorage.getItem("beyin-v") === v) return; sessionStorage.setItem("beyin-v", v); } catch { return; } remember(); location.reload(); };
   document.head.append(s);
@@ -515,8 +526,9 @@ setInterval(check, D.online ? 60000 : 4000); document.addEventListener("visibili
 resize(); shift = [...shiftTo]; drawList(); goals(); showCut(); starA.set(goalA); lineA.set(goalL);
 const saved = recall();
 if (saved) {
-  shape = saved.shape; W = [0, 1, 2].map((k) => +(k === shape)); from = [...W]; uni.uW.value.set(...W); pos.set(A[shape]); starGeo.attributes.position.needsUpdate = true;
+  awake = !!saved.awake; shape = saved.shape; glowK = dozing() ? 0.3 : 1; W = [0, 1, 2].map((k) => +(k === shape)); from = [...W]; uni.uW.value.set(...W); pos.set(A[shape]); starGeo.attributes.position.needsUpdate = true;
   document.querySelectorAll("#shapes button").forEach((b, i) => b.setAttribute("aria-pressed", i === shape));
+  goals();
   sel = saved.sel ? F.findIndex((f) => f.p === saved.sel) : -1; grp = saved.grp ? G.findIndex((g) => g.id === saved.grp) : -1;
   showInfo(); drawList(); goals(); marks(); starA.set(goalA); lineA.set(goalL); place(); shift = [...shiftTo];
   const lost = (saved.sel && sel < 0) || (saved.grp && grp < 0), step = lost ? new V() : anchor().sub(new V(...saved.at));
@@ -525,7 +537,8 @@ if (saved) {
   if (saved.tree) openFiles(saved.tree.dir, saved.tree.at, saved.tree);
   const was = new Set(saved.files), is = new Set(F.map((f) => f.p)), plus = F.filter((f) => !was.has(f.p)).length, minus = saved.files.filter((p) => !is.has(p)).length;
   if (plus || minus) toast("Xəritə yeniləndi: " + [plus && `${plus} yeni`, minus && `${minus} silinmiş`].filter(Boolean).join(", ") + " fayl", 4500);
-} else { const d = frame(EXT[0]); cam.position.set(...VIEW[0]).normalize().multiplyScalar(calm ? d : d * 2.1); home(2200); }
+} else { document.querySelectorAll("#shapes button").forEach((b, i) => b.setAttribute("aria-pressed", i === shape)); const d = frame(EXT[shape]); cam.position.set(...VIEW[shape]).normalize().multiplyScalar(calm ? d : d * 2.1); home(2200); }
 requestAnimationFrame(tick);
-window.brain = { pick, openGroup, setShape, clear, get state() { return { shape, sel, grp, cut, px, morph, files: N, links: L.length }; }, find: (p) => F.findIndex((f) => f.p === p), screen: (i) => proj(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) };
+const wake = (on) => { if (awake === on) return; awake = on; goals(); marks(); };
+window.brain = { reframe: () => (sel < 0 && grp < 0 ? home(700) : place()), scene, cam, canvas, core: CORE, wake, get awake() { return awake; }, get dozing() { return dozing(); }, groups: G, files: F, fold, nearest, onFrame: (f) => hooks.push(f), get busy() { return sel >= 0 || grp >= 0 || !!hits; }, pick, openGroup, setShape, clear, get state() { return { shape, sel, grp, cut, px, morph, files: N, links: L.length }; }, find: (p) => F.findIndex((f) => f.p === p), screen: (i) => proj(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) };
 }
