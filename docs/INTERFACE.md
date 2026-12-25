@@ -32,7 +32,9 @@ runs() -> [ {"run_id", "provider", "model", "effort", "status", "started", "fini
 
 Rules:
 - Effort and model lists come from each provider, never one shared list.
-- `read` mode cannot change files (Claude `--permission-mode plan`, Codex `--sandbox read-only`), and a test proves it.
+- `read` mode cannot change files. Claude uses `--permission-mode plan`. Codex on Windows uses an MXC
+  read profile for the selected workspace and `:minimal` with networking disabled. Other systems use
+  `--sandbox read-only`. Test that files stay unchanged.
 - `write` is offered only if the provider can ask for approval through this interface; each write run works in its own
   git worktree, so the user reviews the changes before they reach the main copy.
 - Start processes with an argument list, never a shell string; the prompt goes through stdin.
@@ -46,12 +48,14 @@ tree(root_id, path="") -> [ {"name", "path", "dir": bool, "size", "modified", "c
 read(root_id, path, limit=200_000) -> {"text", "truncated": bool}
 propose(root_id, ops) -> {"plan_id", "ops", "warnings"}     # op: move | rename | delete | mkdir | write
 apply(plan_id) -> {"done", "failed"}                        # the app calls this only after the user clicks approve
+restore(plan_id) -> {"done", "failed"}                      # explicit recovery, occupied paths are skipped
 ```
 
 Rules:
 - Every path is resolved and must stay inside its root (`..`, symlinks and junctions cannot escape).
 - Closed files are listed by name only: `.env*`, `.dev.vars*`, databases, keys, `.ai-context/private/`, `BurPro/`.
-- `delete` moves to `data/trash/`, it never erases.
+- Deletes and overwrites preserve the original under `data/trash/` and return its `trash` path in `done`.
+- Restore uses the saved relative paths, reports conflicts and never overwrites. Retry after freeing a destination.
 - `propose` changes nothing.
 
 ## app (for reference)

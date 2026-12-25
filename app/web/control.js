@@ -7,15 +7,15 @@ const bar = document.createElement("form"); bar.id = "cmd"; bar.className = "pan
 bar.innerHTML = '<p id="say" role="status" aria-live="polite" hidden></p><label><span id="mood">gözləyir</span><input type="search" id="order" placeholder="Əmr yaz: tap, aç, geri, kömək" autocomplete="off" spellcheck="false" aria-label="Əmr"></label>';
 document.body.append(bar);
 const input = bar.querySelector("#order"), say = bar.querySelector("#say"), moodText = bar.querySelector("#mood");
-const NAMES = { idle: ["gözləyir", "#5c9dff"], listening: ["dinləyir", "#62e8ff"], thinking: ["düşünür", "#a98bff"] };
-const HELP = "agentlər: agent panelini açır. codex-ə tapşır: … (claude üçün də): tapşırığı panelə yazır, siz göndərirsiniz. beyin (və ya başa klik): beyni yandırır. tap ad: faylı axtarır. aç ad: layihəni və ya faylı açır. geri: bir addım geri. qalaktika, zaman: başqa görünüş.";
+const NAMES = { idle: ["gözləyir", "#5c9dff"], listening: ["dinləyir", "#62e8ff"], thinking: ["düşünür", "#a98bff"], asking: ["təsdiq gözləyir", "#ffd34d"] };
+const HELP = "agentlər: agent panelini açır. codex-ə tapşır: … (claude üçün də): tapşırığı panelə yazır, siz göndərirsiniz. fayllar: qovluqlara baxmaq, köçürmək, ad dəyişmək, silmək. jurnal: agentlərin gördüyü işlər və token xərci. nexus: saytların, botların və tapşırıqların vəziyyəti. beyin (və ya başa klik): beyni yandırır. tap ad: faylı axtarır. aç ad: layihəni və ya faylı açır. geri: bir addım geri. qalaktika, zaman: başqa görünüş.";
 // Lights the brain, wherever the map was.
 const wake = () => { B.setShape(1); B.wake(true); };
 const BRAIN = ["beyin", "beyni", "cortex", "cortexi"];
 
-let back, working = false, now = "idle";
-// While an agent is at work the head keeps thinking, whatever else happens.
-const feel = (state) => { clearTimeout(back); now = state; const s = state === "idle" && working ? "thinking" : state; H.set(s); moodText.textContent = NAMES[s][0]; bar.style.setProperty("--mood", NAMES[s][1]); };
+let back, working = "", now = "idle";
+// While an agent is at work the head keeps thinking (or asking), whatever else happens.
+const feel = (state) => { clearTimeout(back); now = state; const s = state === "idle" && working ? working : state; H.set(s); moodText.textContent = NAMES[s][0]; bar.style.setProperty("--mood", NAMES[s][1]); };
 window.aetherWorking = (on) => { if (on !== working) { working = on; feel(now); } };
 const answer = (text) => { say.textContent = text; say.hidden = !text; };
 const base = (p) => C.fold(p.split("/").pop());
@@ -42,7 +42,11 @@ const open = (what) => {
 const back1 = (busy) => { if (busy) B.clear(); else B.wake(false); };
 const run = (cmd) => {
   if (cmd.do === "help") return HELP;
-  if (cmd.do === "agents" || cmd.do === "task") { window.aetherAgents?.open(cmd); return cmd.do === "task" ? "Tapşırıq paneldədir. Yoxlayıb «Göndər» basın." : ""; }
+  if (cmd.do === "nexus") { window.aetherNexus?.open(); return ""; }
+  // Everything else happens on the map of files, so the map of services makes room. Going back only closes it.
+  if (window.aetherNexus?.isOpen && cmd.do !== "unknown") { window.aetherNexus.close(); if (cmd.do === "home") return ""; }
+  if (cmd.do === "agents" || cmd.do === "task" || cmd.do === "journal") { window.aetherAgents?.open(cmd); return cmd.do === "task" ? "Tapşırıq paneldədir. Yoxlayıb «Göndər» basın." : ""; }
+  if (cmd.do === "files") { window.aetherFiles?.open(); return ""; }
   if (cmd.do === "home") { back1(B.busy); return ""; }
   if (cmd.do === "shape") { if (cmd.shape === 1) wake(); else B.setShape(cmd.shape); return ""; }
   if (cmd.do === "search") return search(cmd.what);

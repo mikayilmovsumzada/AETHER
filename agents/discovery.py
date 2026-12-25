@@ -16,8 +16,12 @@ def providers():
         ("codex", "Codex", _find_codex, _codex_models),
     ):
         models = []
-        if find_cli():
+        executable = find_cli()
+        if executable:
             models = load_models()
+            if provider_id == "codex" and models and supports_write(executable):
+                for model in models:
+                    model["write"] = True
             reason = "" if models else "Yerli model kataloqunda uyğun model tapılmadı."
         else:
             reason = f"{name} CLI tapılmadı."
@@ -36,6 +40,20 @@ def providers():
         "models": [],
     })
     return results
+
+
+def supports_write(executable):
+    if not shutil.which("git"):
+        return False
+    try:
+        result = subprocess.run(
+            [executable, "app-server", "--help"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return result.returncode == 0 and b"--stdio" in result.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _find_claude():

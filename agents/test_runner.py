@@ -57,7 +57,15 @@ else:
     assert args[-1] == "-" and "--json" in args and "--ephemeral" in args
     assert "--ignore-user-config" in args and "--ignore-rules" in args
     assert option("--ask-for-approval") == "never"
-    read_only = option("--sandbox") == "read-only"
+    if sys.platform == "win32":
+        import tomllib
+        config = tomllib.loads("\n".join(args[i+1] for i, arg in enumerate(args) if arg == "-c"))
+        assert config["project_root_markers"] == []  # a subfolder run must not look for AGENTS.md above itself
+        policy = config["permissions"][config["default_permissions"]]
+        assert policy["network"]["enabled"] is False
+        read_only = policy["filesystem"] == {":minimal": "read", ":workspace_roots": {".": "read"}}
+    else:
+        read_only = option("--sandbox") == "read-only"
 
 if prompt.startswith("Faylları dəyiş"):
     attempts = (
@@ -91,7 +99,9 @@ else:
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        data = Path(__file__).resolve().parents[1] / "data"
+        data.mkdir(exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=data)
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name)
         self.workspace = home / "sample workspace"
@@ -116,7 +126,8 @@ class RunnerTests(unittest.TestCase):
                 self.assertFalse(kwargs.get("shell", False))
                 if os.name == "nt" and args[0] == "codex":
                     self.assertNotIn("CODEX_WINDOWS_REGISTERED_CORE", kwargs["env"])
-                    self.assertIn("features.prefer_mxc=true", args)
+                    self.assertIn('windows.sandbox="mxc"', args)
+                    self.assertNotIn("--sandbox", args)
                 return popen([sys.executable, "-B", str(self.fake_cli), *args], **kwargs)
             return popen(args, **kwargs)
 
@@ -197,7 +208,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_invalid_requests_do_not_launch_a_process(self):
         for model, effort, mode, code in (
-            ("fixture-model", "medium", "write", "unsupported_mode"),
+            ("fixture-model", "medium", "unknown", "unsupported_mode"),
             ("fixture-model", "high", "read", "invalid_effort"),
             ("not-in-catalog", "medium", "read", "invalid_model"),
         ):

@@ -16,6 +16,9 @@ const parse = (text) => {
   if (!words.length) return null;
   if (all === "komek" || all === "?") return { do: "help" };
   if (all === "agentler" || all === "agent" || all === "agentleri ac" || all === "ac agentleri") return { do: "agents" };
+  if (["jurnal", "audit", "jurnali ac", "ac jurnali", "jurnal ac", "ac jurnal", "jurnali goster", "goster jurnali"].includes(all)) return { do: "journal" };
+  if (/^(ac |goster )?(fayllar|fayllari|fayl paneli|fayl panelini)( ac| goster)?$/.test(all)) return { do: "files" };
+  if (/^(ac |goster )?(nexus(-?u)?|xidmetler(i)?)( ac| goster)?$/.test(all)) return { do: "nexus" };
   if (all === "geri" || all === "hamisi" || all === "sifirla") return { do: "home" };
   if (SHAPES.includes(all) || all === "cortex") return { do: "shape", shape: all === "cortex" ? 1 : SHAPES.indexOf(all) };
   for (const [name, verbs] of Object.entries(VERBS)) {

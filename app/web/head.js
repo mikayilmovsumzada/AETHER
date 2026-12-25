@@ -84,7 +84,7 @@ add(head, new T.Points(geo([-0.27, 0.27].map((x) => ({ p: [x, 0.09, 0.8], n: [0,
 });
 
 /* ---------- life ---------- */
-const MOOD = { idle: ["#5c9dff", 0.085, 0.06], listening: ["#62e8ff", 0.2, 0.16], thinking: ["#a98bff", 0.55, 0.7] }; // colour, scan speed, ring speed
+const MOOD = { idle: ["#5c9dff", 0.085, 0.06], listening: ["#62e8ff", 0.2, 0.16], thinking: ["#a98bff", 0.55, 0.7], asking: ["#ffd34d", 0.12, 0.1] }; // colour, scan speed, ring speed
 let mood = "idle", sweep = 0, spin = 0;
 const want = new T.Color(), at = new T.Vector3(), side = new T.Vector3(), middle = new T.Vector3(0, 6, 0);
 B.onFrame((now, dt, W) => {

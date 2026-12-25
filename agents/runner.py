@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
-from . import read_cli
+from . import discovery, read_cli, worktree, write_cli
 from .errors import AetherError
 
 _runs = {}
@@ -24,6 +24,7 @@ class _Run:
     process: subprocess.Popen
     log: list = field(default_factory=list)
     stopping: bool = False
+    session: write_cli.Session | None = None
 
     def record(self, event_type, **fields):
         self.log.append({
@@ -36,9 +37,9 @@ class _Run:
 
 
 def start(provider, model, effort, prompt, cwd, mode="read"):
-    """Yalnız oxuma icazəsi ilə prosesi başladır və sessiyanın ID-sini qaytarır."""
-    if mode != "read":
-        raise AetherError("unsupported_mode", "Hazırda yalnız oxuma rejimi mövcuddur.")
+    """Agent prosesini başladır və sessiyanın ID-sini qaytarır."""
+    if mode not in ("read", "write") or (mode == "write" and provider != "codex"):
+        raise AetherError("unsupported_mode", "Bu agent seçilmiş rejimi dəstəkləmir.")
     if not isinstance(prompt, str) or not prompt.strip():
         raise AetherError("invalid_prompt", "Tapşırıq boş ola bilməz.")
     try:
@@ -64,6 +65,20 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
     if effort not in (selected["efforts"] or [""]):
         raise AetherError("invalid_effort", "Bu səy səviyyəsi seçilmiş modeldə mövcud deyil.")
 
+    run_id = uuid4().hex
+    work = None
+    if mode == "write":
+        if not discovery.supports_write(executable):
+            raise AetherError("unsupported_mode", "Yazma üçün Git və Codex app-server tələb olunur.")
+        try:
+            work = worktree.create(working_dir, run_id)
+        except (OSError, ValueError, RuntimeError):
+            raise AetherError("worktree_failed", "Git iş nüsxəsini yaratmaq mümkün olmadı.") from None
+        working_dir = work.cwd
+        args = write_cli.arguments(executable)
+    else:
+        args = read_cli.arguments(provider, executable, model, effort)
+
     process_options = (
         {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt"
         else {"start_new_session": True}
@@ -75,7 +90,7 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
         process_options["env"] = environment
     try:
         process = subprocess.Popen(
-            read_cli.arguments(provider, executable, model, effort),
+            args,
             cwd=working_dir,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -83,25 +98,33 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
             **process_options,
         )
     except (OSError, ValueError):
+        if work:
+            work.remove_if_clean()
         raise AetherError("start_failed", "Agentin CLI prosesini başlatmaq mümkün olmadı.") from None
 
-    run_id = uuid4().hex
     run = _Run({
         "run_id": run_id, "provider": provider, "model": model, "effort": effort,
         "status": "running", "started": time.time(), "finished": None,
         "cwd": str(working_dir), "title": model,
     }, process)
+    if work:
+        run.session = write_cli.Session(run, _lock, work)
+        worker = Thread(target=_collect_write, args=(run, prompt), daemon=True)
+    else:
+        worker = Thread(target=_collect, args=(run, prompt_bytes), daemon=True)
     with _lock:
         _runs[run_id] = run
         run.record("started", provider=provider, model=model, effort=effort, mode=mode)
         try:
-            Thread(target=_collect, args=(run, prompt_bytes), daemon=True).start()
+            worker.start()
         except RuntimeError:
             del _runs[run_id]
             _terminate(process)
             process.stdin.close()
             process.stdout.close()
             process.wait()
+            if work:
+                work.remove_if_clean()
             raise AetherError("start_failed", "Agentin hadisə axınını başlatmaq mümkün olmadı.") from None
     return run_id
 
@@ -120,14 +143,30 @@ def runs():
         return [run.info.copy() for run in reversed(_runs.values())]
 
 
+def approve(run_id, approval_id, allow):
+    """Yalnız göstərilən aktiv sorğuya bir dəfə cavab verir."""
+    if type(allow) is not bool or not isinstance(approval_id, str):
+        raise AetherError("invalid_approval", "Təsdiq üçün sorğu ID-si və bəli/xeyr cavabı lazımdır.")
+    with _lock:
+        session = _get_run(run_id).session
+    if session is None:
+        raise AetherError("unknown_approval", "Bu təsdiq sorğusu aktiv deyil.")
+    session.respond(approval_id, allow)
+
+
 def stop(run_id):
     """Davam edən sessiyanın proses ağacını dayandırır."""
     with _lock:
         run = _get_run(run_id)
         if run.info["finished"] is not None or run.stopping:
             return
+        if run.session:
+            if run.session.applying:
+                raise AetherError("applying", "Təsdiqlənmiş dəyişiklik tətbiq olunur.")
+            run.session.cancel()
         run.stopping = True
-    _terminate(run.process)
+    if run.process.poll() is None:
+        _terminate(run.process)
 
 
 def _get_run(run_id):
@@ -182,16 +221,58 @@ def _collect(run, prompt):
             process.stdin.close()
             process.stdout.close()
 
+    _finish(run, return_code == 0 and sent.is_set() and result and result["ok"],
+            result["usage"] if result else None)
+
+
+def _collect_write(run, prompt):
+    session = run.session
+    process = run.process
+    success = False
+    error = "Codex sessiyası uğursuz başa çatdı."
+    try:
+        try:
+            success = session.execute(prompt)
+        finally:
+            with _lock:
+                session.pending.clear()
+            process.stdin.close()
+            process.stdout.close()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                _terminate(process)
+                process.wait()
+        success = success and process.returncode == 0
+        if success and not run.stopping:
+            session.review()
+    except AetherError as exc:
+        success = False
+        error = exc.message
+    except (OSError, ValueError, EOFError, KeyError, TypeError, AttributeError, RuntimeError):
+        success = False
+    finally:
+        if process.poll() is None:
+            _terminate(process)
+            process.wait()
+        session.work.remove_if_clean()
+        _finish(run, success, session.usage, error)
+
+
+def _finish(run, success, usage, error="Agent sessiyası uğursuz başa çatdı."):
     with _lock:
+        if run.session:
+            run.session.cancel()
+            run.session = None
         if run.stopping:
             status = "stopped"
-        elif return_code == 0 and sent.is_set() and result and result["ok"]:
+        elif success:
             status = "ok"
         else:
             status = "failed"
-            run.record("error", message="Agent sessiyası uğursuz başa çatdı.")
+            run.record("error", message=error)
         run.info.update(status=status, finished=time.time())
-        run.record("finished", status=status, usage=result["usage"] if result else None)
+        run.record("finished", status=status, usage=usage)
 
 
 def _terminate(process):

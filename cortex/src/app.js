@@ -248,7 +248,7 @@ function layout(dt) {
 
 /* ---------- camera ---------- */
 const VIEW = [[0, 0.1, 1], [0.32, 0.16, 1], [0.12, 0.24, 1]], EXT = [[Math.max(...ctr.map((c, g) => Math.abs(c.x) + rad[g] * 1.14)), Math.max(...ctr.map((c, g) => Math.abs(c.y) + rad[g] * 1))], CORE ? [88, 82] : [69, 60], [112, 46]];
-function insets() { const s = innerWidth < 900; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("agents") ? $("#agents").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
+function insets() { const s = innerWidth < 900; if (!s && document.body.classList.contains("nexus")) return { l: 300, r: 300, t: 60, b: 90 }; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("side") ? $("#agents:not([hidden]), #fs:not([hidden])").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
 let shift = [0, 0], shiftTo = [0, 0];
 function frame(ext) { const i = insets(), w = Math.max(200, innerWidth - i.l - i.r), h = Math.max(200, innerHeight - i.t - i.b), k = Math.tan(cam.fov * Math.PI / 360); return Math.max(ext[1] / (k * h / innerHeight), ext[0] / (k * cam.aspect * w / innerWidth)); }
 function go(target, dist, dirv, ms = 1300) {
@@ -474,7 +474,7 @@ $("#b-shape").onclick = next; $("#b-grow").onclick = grow; $("#b-home").onclick 
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#q").focus(); $("#q").select(); return; }
   if (e.key === "Escape") { document.activeElement?.blur(); if (tree) leave(); else if (isClean()) clean(false); else if (cut !== null) endGrow(); else clear(); return; }
-  if (tree || e.ctrlKey || e.metaKey || e.altKey || /INPUT/.test(e.target.tagName) && e.target.type === "search" || e.target.closest?.("textarea, select, #agents")) return;
+  if (tree || document.body.classList.contains("nexus") || e.ctrlKey || e.metaKey || e.altKey || /INPUT/.test(e.target.tagName) && e.target.type === "search" || e.target.closest?.("textarea, select, #agents, #fs")) return;
   const k = e.key.toLowerCase(), f = { " ": next, g: grow, r: clear, c: () => clean(!isClean()), "/": () => $("#q").focus(), 1: () => setShape(0), 2: () => setShape(1), 3: () => setShape(2) }[k];
   if (f && !e.repeat) { e.preventDefault(); if (k === " ") document.activeElement?.blur(); f(); }
 });

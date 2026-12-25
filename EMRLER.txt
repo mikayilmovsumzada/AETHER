@@ -22,12 +22,37 @@ APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
   kömək         əmrləri göstərir
   agentlər      agent panelini açır (sağ yuxarıdakı «Agentlər» düyməsi də eynidir)
   codex-ə tapşır: <mətn>   tapşırığı panelə yazır (claude üçün: claude tapşır: <mətn>); göndərməyi siz basırsınız
+  fayllar       fayl panelini açır (köçürmə, ad dəyişmə, yeni qovluq, silmə)
+  jurnal        agentlərin gördüyü işlər, token xərci və fayl əməliyyatlarınız
+  nexus         saytların, botların, tapşırıqların və açar tarixlərinin vəziyyəti
 
 AGENT PANELİ
   Claude və ya Codex, model, effort və qovluq seçin, tapşırığı yazın, Ctrl+Enter və ya «Göndər».
-  Hələlik yalnız oxuma: agent faylları dəyişmir. «Dayandır» işləyən tapşırığı kəsir.
+  Yalnız oxuma: agent heç nəyi dəyişmir. Yazma (hələlik yalnız Codex): agent ayrıca nüsxədə işləyir, sonda dəyişikliyi
+  göstərir və «Faylları dəyiş» basmayınca sizin fayllarınıza heç nə keçmir. Nüsxə son commit-dən götürülür.
+  Agent icazə istəyəndə baş qızılı olur. «İcazə ver» basılan əmr qorumadan kənarda işləyir: oxumadan basmayın.
+  Qəbul edilməyən dəyişikliklər data\worktrees qovluğunda qalır.
+  «Dayandır» işləyən tapşırığı kəsir.
+  Jurnal (paneldə ikinci səhifə): bu gün, 7 gün, 30 gün və ya hamısı; tapşırığa klikləyəndə təfərrüatı açılır.
+
+FAYL PANELİ
+  Qovluğa klik onu açır, fayla klik onu seçir. Seçəndən sonra: Aç, Köçür, Adını dəyiş, Sil.
+  Köçürmək üçün «Köçür» basın, hədəf qovluğu açın, sonra «Bura köçür».
+  Hər əməliyyat əvvəlcə göstərilir, siz təsdiqləməyincə heç nə dəyişmir. Fayl bu arada dəyişibsə, əməliyyat dayanır.
+  Silinənlər zibilə (data\trash) köçürülür. Qaytarmaq üçün «Zibil» basın, birini seçin, sonra «Geri qaytar».
+  Köhnə yerində başqa fayl varsa, üstünə yazılmır, əvvəlcə oranı boşaldın.
+  «Bağlı» fayllar (açarlar, parollar, .env, .git) və data qovluğu dəyişdirilmir. Hələlik yalnız AETHER qovluğu görünür.
+
+NEXUS
+  Yaşıl: işləyir. Sarı: baxmaq lazımdır. Qırmızı: problem. Boş dairə: kənardan yoxlanmır (səbəbi klikləyəndə yazılır).
+  Yeni sayt, açar və ya tarix əlavə etmək üçün app\nexus.json faylını dəyişin.
+  Windows-da \NexusWeb\ qovluğuna əlavə olunan tapşırıqlar özü görünür.
 
 YOXLAMALAR
+  python -B -m unittest app.test_files
+      Təsdiqsiz heç bir faylın dəyişmədiyini nümunə qovluqda yoxlayır.
+  python -B -m unittest app.test_nexus
+      NEXUS yoxlamalarının düzgün nəticə verdiyini yoxlayır.
   python -B -m unittest app.test_server
       Serverin açarsız heç nə vermədiyini yoxlayır.
   python -B -m unittest agents.test_discovery

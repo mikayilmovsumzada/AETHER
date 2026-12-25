@@ -3,7 +3,8 @@
     python app/server.py [--root FOLDER] [--port 47700] [--no-open]
 
 Only this computer can reach it (127.0.0.1). Every start makes a new key; the page opens with it and keeps it
-in a cookie. Nothing is written to the mapped folder and closed files (.env, keys, databases) are never handed out.
+in a cookie. Closed files (.env, keys, databases) are never handed out, and nothing in a folder changes without the
+person's yes to a plan that was shown first.
 """
 import argparse
 import hmac
@@ -26,7 +27,9 @@ sys.path[:0] = [str(APP.parent / "cortex"), str(APP.parent), str(APP)]
 import agentapi  # noqa: E402
 import build  # noqa: E402
 import endir  # noqa: E402  the download part of CORTEX
+import fileapi  # noqa: E402
 import izle  # noqa: E402  only its cheap look at names, sizes and dates
+import nexus as services  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = 47700
@@ -63,7 +66,7 @@ class Map:
                     "local": "", "key": "", "open": "/o/", "core": 1, "rootName": build.ROOT.name,
                 })
                 head, _, tail = page.rpartition("</body>")
-                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "control.js", "agents.js"))
+                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "control.js", "agents.js", "files.js", "nexus.js"))
                 page = head + scripts + "</body>" + tail
                 self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1)
                 self.version = data["v"]
@@ -144,19 +147,22 @@ class Handler(endir.Handler):
     do_HEAD = do_GET
 
     def do_POST(self):
-        """Starting and stopping agents. Only this app's own page may ask."""
+        """Agents and changes to files. Only this app's own page may ask."""
         port = self.server.server_port
         self.close_connection = True  # a refused body must not be read as the next request
+        size = self.headers.get("Content-Length", "")
+        size = int(size) if size.isascii() and size.isdigit() and len(size) < 9 else 0
+        # Read even when it will be refused: closing on unread data makes Windows drop the answer.
+        raw = self.rfile.read(size) if 0 < size <= 65536 else None
         if self.headers.get("Host") != f"{HOST}:{port}" or not self.known():
             return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
         # Another local page shares the cookie (cookies ignore ports), so the sender's address is checked too.
         if self.headers.get("Origin") != f"http://{HOST}:{port}" or not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.refuse(403, "Bu sorğu AETHER səhifəsindən gəlməyib.")
         try:
-            size = int(self.headers.get("Content-Length", ""))
-            if not 0 < size <= 65536:
+            if raw is None:
                 raise ValueError
-            body = json.loads(self.rfile.read(size).decode("utf-8"))
+            body = json.loads(raw.decode("utf-8"))
             if not isinstance(body, dict):
                 raise ValueError
         except (ValueError, RecursionError):
@@ -164,6 +170,14 @@ class Handler(endir.Handler):
         path = urlsplit(self.path).path
         if path == "/api/start":
             return self.answer(lambda: self.server.agents.start(body))
+        if path == "/api/approve":
+            return self.answer(lambda: self.server.agents.approve(body))
+        if path == "/api/propose":
+            return self.answer(lambda: self.server.files.propose(body))
+        if path == "/api/restore":
+            return self.answer(lambda: self.server.files.restore(body))
+        if path == "/api/apply":
+            return self.answer(lambda: self.server.files.apply(body))
         if path == "/api/stop":
             return self.answer(lambda: self.server.agents.stop(body.get("run_id")))
         return self.refuse(404, "Belə əməliyyat yoxdur.")
@@ -174,6 +188,15 @@ class Handler(endir.Handler):
             return self.answer(agents.info)
         if what == "runs":
             return self.answer(agents.runs)
+        if what == "files":
+            return self.answer(lambda: self.server.files.look(query.get("root", [""])[0], query.get("path", [""])[0]))
+        if what == "trash":
+            return self.answer(lambda: self.server.files.trash(query.get("root", [""])[0]))
+        if what == "nexus":
+            return self.answer(lambda: self.server.nexus.now(again="now" in query))
+        days = query.get("days", ["7"])[0]
+        if what == "journal" and days in ("0", "1", "7", "30"):
+            return self.answer(lambda: agents.past(int(days)))
         if what == "events":
             after = query.get("after", ["0"])[0]
             if after.isdigit() and len(after) < 9:
@@ -224,11 +247,13 @@ class Handler(endir.Handler):
                 left -= len(part)
 
 
-def make(port=PORT, journal=None, agents=None):
+def make(port=PORT, journal=None, agents=None, nexus=None, files=None):
     server = endir.Server((HOST, port), Handler)
     server.token = secrets.token_urlsafe(24)
     server.map = Map()
     server.agents = agentapi.Agents(journal or build.DATA / "journal.jsonl", agents)
+    server.files = fileapi.Files(server.agents.write, files)
+    server.nexus = nexus or services.Nexus()
     return server
 
 

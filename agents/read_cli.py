@@ -45,18 +45,30 @@ def arguments(provider, executable, model, effort):
         return args
 
     args = [
-        executable, "--ask-for-approval", "never", "exec", "--sandbox", "read-only",
+        executable, "--ask-for-approval", "never", "exec",
         "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
         "--ignore-rules", "--no-subagents", "--web-search", "disabled",
         "--disable", "hooks", "--disable", "plugins", "--disable", "shell_snapshot",
         "--disable", "memories", "--disable", "goals",
+        "--disable", "apps", "--disable", "browser_use", "--disable", "computer_use",
+        "-c", "mcp_servers={}",
         "-c", 'shell_environment_policy.inherit="core"',
         "-c", "shell_environment_policy.ignore_default_excludes=false",
         "-c", "allow_login_shell=false",
         "--model", model,
     ]
     if os.name == "nt":
-        args.extend(["-c", "features.prefer_mxc=true", "-c", 'windows.sandbox="unelevated"'])
+        # The legacy --sandbox flag overrides named profiles and allows sibling reads.
+        args.extend([
+            "-c", 'windows.sandbox="mxc"',
+            "-c", 'default_permissions="aether_read"',
+            # Without this Codex looks for AGENTS.md up to the Git root, which the profile denies in subfolders.
+            "-c", "project_root_markers=[]",
+            "-c", 'permissions={aether_read={filesystem={":minimal"="read",'
+                  '":workspace_roots"={"."="read"}},network={enabled=false}}}',
+        ])
+    else:
+        args.extend(["--sandbox", "read-only"])
     if effort:
         args.extend(["--effort", effort])
     return [*args, "-"]
@@ -112,9 +124,13 @@ def _parse_codex(record):
 
 def _text(text):
     if isinstance(text, str) and text:
-        text = _PRIVATE_KEY.sub("[gizlədildi]", text)
-        text = _CREDENTIAL.sub(r"\1[gizlədildi]", text)
-        yield "text", {"text": _TOKEN.sub("[gizlədildi]", text)}
+        yield "text", {"text": redact(text)}
+
+
+def redact(text):
+    text = _PRIVATE_KEY.sub("[gizlədildi]", text)
+    text = _CREDENTIAL.sub(r"\1[gizlədildi]", text)
+    return _TOKEN.sub("[gizlədildi]", text)
 
 
 def _usage(value):

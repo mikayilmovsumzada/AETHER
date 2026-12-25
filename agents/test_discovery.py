@@ -12,7 +12,9 @@ from agents import discovery
 
 class ProviderTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        data = Path(__file__).resolve().parents[1] / "data"
+        data.mkdir(exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=data)
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
         self.claude_catalog = self.home / "claude" / "cache" / "model-catalog"
@@ -84,6 +86,19 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(antigravity["id"], "antigravity")
         self.assertFalse(antigravity["available"])
         self.assertEqual(antigravity["models"], [])
+
+    def test_write_requires_git_and_codex_stdio_support(self):
+        self.write_catalog(self.codex_catalog, {"models": [{
+            "slug": "codex-test", "visibility": "list", "supported_reasoning_levels": [],
+        }]})
+        with (patch("agents.discovery.shutil.which", side_effect=lambda name: name),
+              patch("agents.discovery.subprocess.run") as probe):
+            probe.return_value = subprocess.CompletedProcess([], 0, stdout=b"--stdio")
+            self.assertTrue(providers()[1]["models"][0]["write"])
+            probe.assert_called_once()
+            self.assertEqual(probe.call_args.args[0], ["codex", "app-server", "--help"])
+            probe.return_value = subprocess.CompletedProcess([], 0, stdout=b"unsupported")
+            self.assertFalse(providers()[1]["models"][0]["write"])
 
     def test_missing_or_invalid_catalogs_explain_unavailability(self):
         self.codex_catalog.parent.mkdir()
