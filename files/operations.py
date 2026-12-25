@@ -4,13 +4,14 @@ import codecs
 import os
 import re
 import stat
+import sys
 from contextlib import ExitStack
 from dataclasses import dataclass
 from threading import Lock
 from uuid import uuid4
 
 from agents.errors import AetherError
-from agents.read_cli import redact
+from agents.read_cli import _CREDENTIAL, _PRIVATE_KEY, _TOKEN
 from . import service
 
 _plans = {}
@@ -55,8 +56,8 @@ def _parse(item):
         return _Op(kind, path)
     if kind == "write" and set(item) == {"op", "path", "text"}:
         text = item["text"]
-        if not isinstance(text, str) or "\0" in text or redact(text) != text:
-            raise AetherError("invalid_text", "Yalnız məxfi məlumat daşımayan mətn yazıla bilər.")
+        if not isinstance(text, str) or "\0" in text:
+            raise AetherError("invalid_text", "Yalnız adi mətn yazıla bilər.")
         try:
             text.encode("utf-8")
         except UnicodeError:
@@ -72,6 +73,30 @@ def _parse(item):
         if kind == "move" or to[:-1] == path[:-1]:
             return _Op(kind, path, to)
     raise AetherError("invalid_op", "Əməliyyat və ya onun sahələri düzgün deyil.")
+
+
+def _secrets(text):
+    """Everything that looks like a key or password, with the line where it starts."""
+    text = re.sub(r"\r\n?", "\n", text)
+    return {match.group().rstrip(): text.count("\n", 0, match.start()) + 1
+            for pattern in (_PRIVATE_KEY, _CREDENTIAL, _TOKEN) for match in pattern.finditer(text)}
+
+
+def _refuse_new_secrets(root_id, op, exists):
+    """What the file already holds may stay or go. Nothing secret may be added to it."""
+    found = _secrets(op.text)
+    if found and exists:
+        try:
+            old = service.read(root_id, "/".join(op.path), sys.maxsize)["text"]
+        except AetherError as exc:
+            if exc.code != "not_text":
+                raise
+            old = ""
+        for known in _secrets(old):
+            found.pop(known, None)
+    if found:
+        raise AetherError("new_secret", "Açara və ya parola oxşayan yeni mətn yazmaq olmaz "
+                                        f"(sətir {min(found.values())}). Faylda əvvəldən olanlar qala bilər.")
 
 
 def _stamp(info):
@@ -173,6 +198,8 @@ def propose(root_id, ops):
         state = before.copy()
         warnings = []
         for op in operations:
+            if op.kind == "write":  # apply refuses the plan if the file changes after `before`
+                _refuse_new_secrets(root_id, op, before.get(op.path, ("",))[0] == "file")
             _advance(state, op, warnings)
         plan_id = uuid4().hex
         _plans[plan_id] = root_id, root, operations, before

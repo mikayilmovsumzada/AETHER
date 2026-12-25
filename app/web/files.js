@@ -27,7 +27,7 @@ panel.innerHTML = `
 document.body.append(panel);
 const $ = (s) => panel.querySelector(s), list = $("#f-list"), tools = $("#f-tools"), form = $("#f-name"), input = $("#f-name input"), sheet = $("#f-plan"), editor = $("#f-edit"), area = $("#f-edit textarea");
 
-const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, root: saved.root, path: saved.path, said: saved.said, draft: saved.draft })); } catch { /* not kept */ } };
+const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, root: saved.root, path: saved.path, said: saved.said, draft: saved.draft?.private ? null : saved.draft })); } catch { /* not kept */ } };
 // The message is kept: the map reloads the page by itself a moment after files change.
 const tell = (text, bad) => { saved.said = text ? [text, !!bad] : null; $("#f-msg").textContent = text || ""; $("#f-msg").classList.toggle("bad", !!bad); save(); };
 const api = async (path, body) => {
@@ -124,9 +124,11 @@ form.querySelector(".no").onclick = () => { naming = null; tell(""); draw(); };
 /* ---------- the text editor: a draft stays until it is saved or thrown away ---------- */
 const dirty = () => !!edit && !edit.why && (edit.seen === null || edit.text !== edit.old);
 const keep = () => { saved.draft = dirty() ? { root: data.root, ...edit } : null; $("#f-edit .yes").disabled = !dirty(); save(); };
+// A draft of a file that holds something like a key lives only in this page, never in the browser's storage.
+const PRIVATE = "Faylda açara oxşayan sətir var. Səhifə yenilənsə, saxlanmamış yazı itər.";
 const write = (what) => {
   edit = what; naming = plan = bins = null; sure = false; picked.clear();
-  editor.querySelector("h3").textContent = edit.path; editor.querySelector("p").textContent = edit.why || edit.note || ""; editor.querySelector("p").hidden = !edit.why && !edit.note;
+  editor.querySelector("h3").textContent = edit.path; const note = edit.why || [edit.note, edit.private && PRIVATE].filter(Boolean).join(" "); editor.querySelector("p").textContent = note; editor.querySelector("p").hidden = !note;
   $("#f-edit .yes").hidden = !!edit.why; area.readOnly = !!edit.why; area.value = edit.text; area.setAttribute("aria-label", edit.path);
   draw(); keep(); area.focus(); area.setSelectionRange(0, 0); area.scrollTop = 0;
 };

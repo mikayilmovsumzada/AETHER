@@ -57,6 +57,7 @@ Rules:
 - Deletes and overwrites preserve the original under `data/trash/` and return its `trash` path in `done`.
 - Restore uses the saved relative paths, reports conflicts and never overwrites. Retry after freeing a destination.
 - `propose` changes nothing.
+- `write` may keep or drop what looks like a key or password in the file, but not add any (`new_secret`, says the line only).
 
 ## app (for reference)
 Local server on `127.0.0.1` with a per-start token and Host/Origin checks. It records every run, approval and file

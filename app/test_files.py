@@ -181,8 +181,15 @@ class FilesTest(unittest.TestCase):
         (self.root / "b" / "uzun.txt").write_text("a" * 200_001, encoding="utf-8")
         (self.root / "b" / "gizli.txt").write_text("password = nümunə", encoding="utf-8")
         (self.root / "b" / "sekil.txt").write_bytes(b"\x89PNG\xff\x00")
-        for name in ("uzun.txt", "gizli.txt"):
-            self.assertTrue(self.ask(f"/api/text?root=aether&path=b/{name}")[1]["why"], name)
+        self.assertTrue(self.ask("/api/text?root=aether&path=b/uzun.txt")[1]["why"])
+        got = self.ask("/api/text?root=aether&path=b/gizli.txt")[1]
+        self.assertEqual((got["why"], got["private"]), ("", True))  # opened, but the page keeps no draft of it
+        write = {"op": "write", "path": "b/gizli.txt", "text": "başlıq\npassword = nümunə\n", "seen": got["seen"]}
+        plan = self.propose(write)[1]["plan_id"]
+        self.assertEqual(self.propose({**write, "text": "password = başqa"})[1]["code"], "new_secret")
+        self.assertEqual(self.ask("/api/apply", {"plan_id": plan})[0], 400)  # a refused edit ends the plan before it
+        self.assertEqual(self.ask("/api/apply", {"plan_id": self.propose(write)[1]["plan_id"]})[1]["failed"], [])
+        self.assertNotIn("nümunə", self.journal.read_text(encoding="utf-8"))
         for path in ("b/sekil.txt", ".env", "../x", "b"):
             self.assertEqual(self.ask(f"/api/text?root=aether&path={path}")[0], 400, path)
         self.assertEqual(self.ask("/api/text?root=aether&path=a/bir.txt", cookie=False)[0], 403)

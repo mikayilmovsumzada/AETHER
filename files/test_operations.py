@@ -161,6 +161,40 @@ class OperationTests(unittest.TestCase):
             apply("unknown")
         self.assertEqual(list(self.root.iterdir()), [self.original])
 
+    def test_a_write_may_keep_or_drop_secrets_but_not_add_them(self):
+        key = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"
+        old = f"  token = nümunə-1\nadi sətir\nBearer köhnə.abc1\n{key}\nson\n"
+        self.original.write_bytes(old.replace("\n", "\r\n").encode())
+
+        def ask(text, path="notes.txt"):
+            return propose("sample", [{"op": "write", "path": path, "text": text}])
+
+        for text in (old.replace("adi", "başqa"), old.replace("  token", "token") + "yeni\n", "adi\n",
+                     old.replace("token = nümunə-1\n", ""), old.replace("\n", "\r\n") + "x"):
+            with self.subTest(text=text):
+                ask(text)
+        self.assertFalse(apply(ask(old.replace("adi", "başqa"))["plan_id"])["failed"])
+        self.assertEqual(self.original.read_bytes(), old.replace("adi", "başqa").replace("\n", "\r\n").encode())
+        for text, line in ((old + "password = nümunə-2\n", 8), (old.replace("nümunə-1", "nümunə-3"), 1),
+                           (old.replace("adi sətir", "sk-numune123"), 2), (old.replace("\nabc\n", "\nabd\n"), 4)):
+            with self.subTest(text=text), self.assertRaises(AetherError) as raised:
+                ask(text)
+            self.assertEqual(raised.exception.code, "new_secret")
+            self.assertIn(f"sətir {line})", raised.exception.message)
+            self.assertNotIn("numune", raised.exception.message.replace("ü", "u").replace("ə", "e"))
+        with self.assertRaises(AetherError):
+            ask("token = nümunə-1", "yeni.txt")  # another file is a new place for it
+        (self.root / "binary.txt").write_bytes(b"token = x1\xff")
+        with self.assertRaises(AetherError):
+            ask("token = x1", "binary.txt")
+
+    def test_a_file_changed_after_the_secret_check_is_not_overwritten(self):
+        self.original.write_bytes(b"token = x1\n")
+        plan = propose("sample", [{"op": "write", "path": "notes.txt", "text": "token = x1\nson\n"}])
+        self.original.write_bytes(b"adi\n")
+        self.assertEqual(apply(plan["plan_id"])["failed"][0]["code"], "stale_plan")
+        self.assertEqual(self.original.read_bytes(), b"adi\n")
+
     def test_preflight_checks_all_paths_before_first_change(self):
         plan = propose("sample", [
             {"op": "mkdir", "path": "first"},

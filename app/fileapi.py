@@ -88,13 +88,11 @@ class Files:
             why = "AETHER-in daxili faylıdır, yalnız baxmaq olar."
         elif got["truncated"]:
             why = f"Fayl çox uzundur: yalnız ilk {TEXT // 1000} min simvolu görünür, burada dəyişmək olmaz."
-        elif self.secret(got["text"]):
-            why = "Faylda açara və ya parola oxşayan sətir var, ona görə burada dəyişmək olmaz."
-        return {"path": path, "text": got["text"], "seen": mark(got["text"]), "why": why}
+        return {"path": path, "text": got["text"], "seen": mark(got["text"]), "why": why, "private": self.private(got["text"])}
 
     @staticmethod
-    def secret(text):
-        """The service refuses to write such text; the person should know it before typing, not after."""
+    def private(text):
+        """Something in it looks like a key or password: the page must not store a draft of it."""
         from agents.read_cli import redact
         return redact(text) != text
 
