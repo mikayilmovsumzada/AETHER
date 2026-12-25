@@ -11,7 +11,7 @@ name.innerHTML = "<b>AETHER</b><span></span>"; document.body.append(name);
 B.onFrame(() => document.body.classList.toggle("rest", B.dozing)); // the name stands there while the brain sleeps
 const input = bar.querySelector("#order"), say = bar.querySelector("#say"), moodText = bar.querySelector("#mood");
 const NAMES = { idle: ["gözləyir", "#5fe8cf"], listening: ["dinləyir", "#7fdcff"], thinking: ["düşünür", "#a98bff"], asking: ["təsdiq gözləyir", "#ffd34d"] };
-const HELP = "agentlər: agent panelini açır. codex-ə tapşır: … (claude üçün də): tapşırığı panelə yazır, siz göndərirsiniz. fayllar: qovluqlara baxmaq, köçürmək, ad dəyişmək, silmək. jurnal: agentlərin gördüyü işlər və token xərci. nexus: saytların, botların və tapşırıqların vəziyyəti. beyin (və ya başa klik): beyni yandırır. tap ad: faylı axtarır. aç ad: layihəni və ya faylı açır. geri: bir addım geri. qalaktika, zaman: başqa görünüş.";
+const HELP = "agentlər: agent panelini açır. codex-ə tapşır: … (claude üçün də): tapşırığı panelə yazır, siz göndərirsiniz. fayllar: qovluqlara baxmaq, köçürmək, ad dəyişmək, silmək. jurnal: agentlərin gördüyü işlər və token xərci. nexus: saytların, botların və tapşırıqların vəziyyəti. qovluq: əsas qovluğu dəyişir. beyin (və ya başa klik): beyni yandırır. tap ad: faylı axtarır. aç ad: layihəni və ya faylı açır. geri: bir addım geri. qalaktika, zaman: başqa görünüş.";
 // Lights the brain, wherever the map was.
 const wake = () => { B.setShape(1); B.wake(true); };
 const BRAIN = ["beyin", "beyni", "cortex", "cortexi"];
@@ -45,6 +45,7 @@ const open = (what) => {
 const back1 = (busy) => { if (busy) B.clear(); else B.wake(false); };
 const run = (cmd) => {
   if (cmd.do === "help") return HELP;
+  if (cmd.do === "root") { window.aetherRoot?.open(); return ""; }
   if (cmd.do === "nexus") { window.aetherNexus?.open(); return ""; }
   // Everything else happens on the map of files, so the map of services makes room. Going back only closes it.
   if (window.aetherNexus?.isOpen && cmd.do !== "unknown") { window.aetherNexus.close(); if (cmd.do === "home") return ""; }

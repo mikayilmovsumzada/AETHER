@@ -122,6 +122,21 @@ class WriteTests(unittest.TestCase):
         self.enterContext(patch.object(subprocess, "Popen", side_effect=launch))
         self.addCleanup(self.stop_remaining)
 
+    def test_copy_of_a_project_outside_aether_stays_under_aether(self):
+        home = self.home / "AETHER nüsxəsi"
+        (home / "data").mkdir(parents=True)
+        with patch.object(worktree, "_PROJECT", home):
+            work = worktree.create(self.folder, "a" * 32)
+            self.assertEqual((work.root.parent, work.source), (home / "data" / "worktrees", self.source))
+            self.assertEqual((work.cwd / "README.md").read_bytes(), self.original)
+            (work.cwd / "README.md").write_bytes(self.original + b"yeni\n")
+            self.assertEqual((self.folder / "README.md").read_bytes(), self.original)
+            changes, patch_text = work.review()
+            work.apply(changes, patch_text)
+            self.assertEqual((self.folder / "README.md").read_bytes().replace(b"\r\n", b"\n"), self.original.replace(b"\r\n", b"\n") + b"yeni\n")
+            with self.assertRaises(AetherError):
+                worktree.create(work.cwd, "b" * 32)
+
     def start(self, prompt):
         return agents.start("codex", "fixture", "medium", prompt, self.folder, mode="write")
 

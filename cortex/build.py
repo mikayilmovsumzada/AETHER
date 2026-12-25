@@ -24,7 +24,7 @@ _CHOSEN = HERE / "root.txt"
 ROOT = Path(_CHOSEN.read_text(encoding="utf-8-sig").strip()).resolve() if _CHOSEN.is_file() else HERE.parent
 
 EXCLUDE = {
-    "node_modules", ".git", ".next", ".vinext", ".cloudflare", ".wrangler", "dist", "build", "out",
+    "node_modules", ".git", ".next", ".vinext", ".cloudflare", ".wrangler", "dist", "build",
     ".venv", "venv", "__pycache__", ".pytest_cache", ".cache", ".hyperframes", ".thumbnails", ".waveform-cache",
     "_preview", "_preview__sample",  # slide pictures the course generator makes again
     "__MACOSX",                      # leftovers of archives made on a Mac
@@ -34,8 +34,8 @@ EXCLUDE = {
 
 
 def skip(folder):
-    """Packages, build output and the short-lived folders a render writes to."""
-    return folder in EXCLUDE or ".hf-transaction-" in folder
+    """Packages, build output and the short-lived folders a render writes to. Not `out`: finished videos and posts are there."""
+    return folder in EXCLUDE or ".hf-transaction-" in folder or (folder.startswith(".") and folder.endswith("-bundle"))
 
 
 # id, folder prefix, name on the map, colour, one-line description

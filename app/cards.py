@@ -1,4 +1,4 @@
-"""The person's own agents: a name, a folder, a model and standing instructions, kept in data/agents.json."""
+"""The person's own agents: a name, a master folder and a folder in it, a model and standing instructions, kept in data/agents.json."""
 import json
 import os
 import threading
@@ -21,10 +21,17 @@ class Cards:
             return []
         if not isinstance(found, list):
             return []
-        return [c for c in found if isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ("id", *FIELDS))]
+        return [c for c in found if isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ("id", "root", *FIELDS))]
 
-    def get(self, card_id):
-        return next((c for c in self.all() if c["id"] == card_id), None)
+    def settle(self, root):
+        """Cards from before the master folder could be changed belong to the one that is open."""
+        with self.lock:
+            try:
+                found = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return
+            if isinstance(found, list) and any(isinstance(c, dict) and "root" not in c for c in found):
+                self.store([{"root": root, **c} if isinstance(c, dict) else c for c in found])
 
     def save(self, card):
         """Adds a card, or replaces the one with the same id. None: there is no such card, or no room for one more."""

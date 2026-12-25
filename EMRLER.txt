@@ -5,13 +5,18 @@
   .\AETHER.bat
       AETHER-i açır (Chrome və ya Edge pəncərəsi). Qara pəncərəni bağlayanda dayanır.
   .\AETHER.bat --root "C:\Users\user\Desktop\NexusWeb"
-      İş qovluğunu yalnız bu dəfə dəyişir. Daimi qovluq cortex\root.txt faylında yazılıb (indi NexusWeb).
+      İş qovluğunu yalnız bu dəfə dəyişir. Daimi dəyişmək üçün app-da CORTEX yazısının altında «dəyiş» basın.
   .\AETHER.bat --no-open
       Pəncərə açmır, yalnız ünvanı yazır.
 
 BAŞ VƏ BEYİN
   başa klik     beyni yandırır (fayllar və qovluqlar görünür)
   kənara klik / Esc     bir addım geri, sonda yenə baş
+
+ƏSAS QOVLUQ (xəritə və agentlər orada işləyir)
+  CORTEX yazısının altındakı ada basın: əvvəlki qovluqlardan birini və ya «Başqa qovluq seç…» seçin.
+  Hər qovluğun öz agentləri var: geri qayıdanda onlar yerində olur. Agent işləyəndə qovluq dəyişmir.
+  Bütöv disk, istifadəçi qovluğu və sistem qovluqları seçilmir, içindəki qovluğu seçin.
 
 APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
   tap <ad>      faylı axtarır
@@ -24,6 +29,7 @@ APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
   codex-ə tapşır: <mətn>   tapşırığı panelə yazır (claude üçün: claude tapşır: <mətn>); göndərməyi siz basırsınız
   fayllar       fayl panelini açır (köçürmə, ad dəyişmə, yeni qovluq, silmə)
   jurnal        agentlərin gördüyü işlər, token xərci və fayl əməliyyatlarınız
+  qovluq        əsas qovluğu dəyişir
   nexus         saytların, botların, tapşırıqların və açar tarixlərinin vəziyyəti
 
 AGENT PANELİ
@@ -32,6 +38,8 @@ AGENT PANELİ
   «Birdəfəlik»: agent yaratmadan Claude və ya Codex, model, effort və qovluq seçirsiniz.
   Sərbəst iş: agent öz qovluğunda özü işləyir, push, deploy, paylaşım və silmə üçün soruşur (Codex-in K11 işi bitəndə açılacaq,
   o vaxta qədər belə agent yalnız oxuyur). Bir qovluqda eyni anda bir agent işləyir, qalanları növbədə gözləyir.
+  Sərbəst işi geri qaytarmaq: işin altında və ya jurnalda «Geri qaytar» basın, siyahıya baxın, sonra təsdiqləyin. Sonradan dəyişdiyiniz
+  fayllara toxunulmur. Videolar və Git-in saxlamadığı fayllar geri qayıtmır. Son 20 iş üçün işləyir.
   İçində açar və ya .env olan qovluqda agent işə salınmır (bu da K11 ilə açılacaq).
   Yalnız oxuma: agent heç nəyi dəyişmir. Nüsxədə yazma (hələlik yalnız Codex): agent ayrıca nüsxədə işləyir, sonda dəyişikliyi
   göstərir və «Faylları dəyiş» basmayınca sizin fayllarınıza heç nə keçmir. Nüsxə son commit-dən götürülür.

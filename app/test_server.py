@@ -257,7 +257,7 @@ class CardsTest(unittest.TestCase):
         self.live[first] = True
         self.until(lambda: self.started[-1][1] == "iki")
         self.assertIn(second, [n["was"] for n in self.agents.notes.values()])
-        self.assertEqual(self.agents.queue, [])
+        self.until(lambda: self.agents.queue == [])
 
     def test_a_job_that_cannot_start_does_not_hold_the_line(self):
         first = self.agents.start(self.job())["run_id"]

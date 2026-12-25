@@ -13,6 +13,12 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `cards.py` — istifadəçinin agentləri (ad, qovluq, model, daimi təlimat), `data/agents.json`-da. `POST /api/card` saxlayır və ya silir.
   Sərbəst işdə (`work`) bir qovluğa eyni anda bir agent buraxılır, qalanları `agentapi`-də növbədə gözləyir. `holds_closed()` açar olan
   qovluqda agenti saxlayır (agent `closes: true` deməyincə).
+- `master.py` + `web/root.js` — əsas qovluq (`GET /api/roots`, `POST /api/root`). Seçim `cortex/root.txt`-yə yazılır, server yenidən açılmır. Səhifə yalnız
+  əvvəl açılmış qovluğu (`data/folders.json`) adla seçə bilər, yenisi Windows-un öz pəncərəsindən gəlir. Agent işləyəndə və ya növbədə iş olanda keçid olmur.
+  Hər əsas qovluğun öz agentləri var (kartda `root`). Test: `app.test_master`.
+- `undo.py` — geri qaytarma. Sərbəst işdən əvvəl və sonra qovluq öz Git-ində `refs/aether/<iş>/`-də saxlanır (budaq, index və adi push toxunulmur,
+  son 20 iş qalır). `GET /api/undo?run=` planı göstərir, `POST /api/undo` onu edir. Sonradan dəyişən fayla toxunmur. Bağlı fayllar, Git-in saxlamadıqları
+  (video, render) və 100 MB-dan böyük fayllar qorunmur; Git-i olmayan qovluqda geri qaytarma yoxdur. Test: `app.test_undo`.
 - Agentin baxdığı fayl və qovluqlar canlı addımlarda və jurnalda yazılır (`looked`, ən çoxu 12, qalanı sayla). Yol `tool.path`-dan gəlir, Codex onu hələ vermir.
 - Jurnal səhifəsi (`/api/journal?days=0|1|7|30`): tapşırıqlar, nəticə, müddət, alətlərin sayı, modellər üzrə token.
   `agentapi.tokens()` iki agentin fərqli hesabını eyniləşdirir: yeni mətn, keşdən, cavab.

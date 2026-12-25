@@ -169,12 +169,9 @@ class Worktree:
 
 def create(cwd, run_id):
     parent = _PROJECT / "data" / "worktrees"
-    if not cwd.is_relative_to(_PROJECT) or cwd.is_relative_to(parent):
-        raise AetherError("invalid_cwd", "Yazma rejimi yalnız AETHER daxilində işləyir.")
+    if cwd.is_relative_to(parent):
+        raise AetherError("invalid_cwd", "Agent nüsxəsinin içində yeni nüsxə yaradılmır.")
     source = _git_path(cwd, "--show-toplevel")
-    common = _git_path(cwd, "--git-common-dir")
-    if not source.is_relative_to(_PROJECT) or not common.is_relative_to(_PROJECT):
-        raise AetherError("invalid_cwd", "Git qovluğu AETHER daxilində olmalıdır.")
     base = _git(source, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
     for entry in _git(source, "ls-tree", "-r", "-z", base).split(b"\0"):
         if entry:

@@ -30,6 +30,7 @@ import build  # noqa: E402
 import endir  # noqa: E402  the download part of CORTEX
 import fileapi  # noqa: E402
 import izle  # noqa: E402  only its cheap look at names, sizes and dates
+import master  # noqa: E402
 import nexus as services  # noqa: E402
 
 HOST = "127.0.0.1"
@@ -60,14 +61,14 @@ class Map:
     def current(self):
         with self.lock:
             web = sorted((p.name, p.stat().st_mtime_ns) for p in WEB.iterdir() if p.is_file())
-            seen = (izle.look(), web)
+            seen = (build.ROOT, izle.look(), web)
             if seen != self.seen:
                 files = build.scan()
                 page, data = build.compose(files, extra={
                     "local": "", "key": "", "open": "/o/", "core": 1, "rootName": build.ROOT.name,
                 })
                 head, _, tail = page.rpartition("</body>")
-                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "control.js", "agents.js", "files.js", "nexus.js"))
+                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "root.js", "control.js", "agents.js", "files.js", "nexus.js"))
                 page = head + scripts + "</body>" + tail
                 self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1)
                 self.version = data["v"]
@@ -176,6 +177,10 @@ class Handler(endir.Handler):
             return self.answer(lambda: self.server.agents.card(body))
         if path == "/api/approve":
             return self.answer(lambda: self.server.agents.approve(body))
+        if path == "/api/root":
+            return self.answer(lambda: self.server.master.pick() if body.get("pick") is True else self.server.master.change(body.get("path")))
+        if path == "/api/undo":
+            return self.answer(lambda: self.server.agents.undo(body.get("run_id"), do=True))
         if path == "/api/propose":
             return self.answer(lambda: self.server.files.propose(body))
         if path == "/api/restore":
@@ -192,6 +197,8 @@ class Handler(endir.Handler):
             return self.answer(agents.info)
         if what == "runs":
             return self.answer(agents.runs)
+        if what == "roots":
+            return self.answer(self.server.master.info)
         if what == "files":
             return self.answer(lambda: self.server.files.look(query.get("root", [""])[0], query.get("path", [""])[0]))
         if what == "text":
@@ -200,6 +207,8 @@ class Handler(endir.Handler):
             return self.answer(lambda: self.server.files.trash(query.get("root", [""])[0]))
         if what == "nexus":
             return self.answer(lambda: self.server.nexus.now(again="now" in query))
+        if what == "undo":
+            return self.answer(lambda: agents.undo(query.get("run", [""])[0]))
         days = query.get("days", ["7"])[0]
         if what == "journal" and days in ("0", "1", "7", "30"):
             return self.answer(lambda: agents.past(int(days)))
@@ -260,6 +269,7 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.token = secrets.token_urlsafe(24)
     server.map = Map()
     server.agents = agentapi.Agents(journal or build.DATA / "journal.jsonl", agents)
+    server.master = master.Master(server.agents)
     server.files = fileapi.Files(server.agents.write, files)
     server.nexus = nexus or services.Nexus()
     server.audit = audit or auditpulse.Audit()

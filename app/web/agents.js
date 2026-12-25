@@ -78,7 +78,7 @@ const fillMode = () => {
   const left = place()?.uncommitted;
   $("a-note").textContent = shut() ? "Bu qovluqda açar və ya .env faylı var. Agentlər onlardan hələ qorunmadığı üçün burada işə salınmır."
     : saved.mode === "work" && !can("work") ? "Sərbəst iş rejimi hələ hazır deyil: agent indi yalnız oxuyur və cavab yazır."
-    : mode() === "work" ? "Agent bu qovluqda özü işləyir. Push, deploy, paylaşım, silmə və quraşdırma üçün sizdən soruşur."
+    : mode() === "work" ? "Agent bu qovluqda özü işləyir. Push, deploy, paylaşım, silmə və quraşdırma üçün sizdən soruşur." + (place()?.uncommitted == null ? " Bu qovluqda Git yoxdur, ona görə işi geri qaytarmaq olmayacaq." : " Sonra işi geri qaytara bilərsiniz.")
     : mode() === "write"
     ? "Agent ayrıca nüsxədə işləyir. Siz qəbul etməyincə fayllarınız dəyişmir." + (left ? ` Nüsxə son commit-dən götürülür: ${left} commit edilməmiş dəyişiklik orada olmayacaq.` : "") + outside
     : "Yalnız oxuma: heç nəyi dəyişə bilməz. Oxuduğu mətn modelə göndərilir.";
@@ -153,12 +153,12 @@ $("a-form").onsubmit = async (e) => {
   if (form.dataset.view === "edit") { try { await keepCard(); } catch (err) { error(err.message); } return; }
   if ($("a-send").disabled) return;
   if (!prompt.value.trim()) return error("Tapşırıq boşdur.");
-  error(""); $("a-send").disabled = true;
+  error(""); $("a-send").disabled = true; const label = $("a-send").textContent; if (mode() === "work") $("a-send").textContent = "Başlayır…"; // the folder is kept first, a few seconds
   try {
     const { run_id } = await api("start", { provider: saved.provider, model: model.value, effort: effort.value, prompt: prompt.value, folder: folder.value, mode: mode(), ...(card() && { card: saved.card }) });
     prompt.value = ""; show(run_id); await tick();
   } catch (err) { error(err.message); }
-  $("a-send").disabled = false; save();
+  $("a-send").disabled = false; $("a-send").textContent = label; save();
 };
 prompt.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("a-form").requestSubmit(); } });
 
@@ -231,9 +231,39 @@ const ended = () => {
   if (review) closeReview();
   out.querySelectorAll(".request:not(.done)").forEach((box) => answered(box, "Cavab verilmədi, sorğu bağlandı."));
   const r = runs.find((x) => x.run_id === shown), last = log.filter((x) => x.action === "apply").pop();
-  if (r?.cwd && log.some((x) => x.type === "file") && !(last?.allowed && log[log.length - 1].status === "ok")) out.append(el("div", "step", `Agentin dəyişiklikləri ayrıca nüsxədə qalıb: ${r.cwd}`));
+  if (r?.point) out.append(undoBox(shown));
+  if (r?.cwd && r.mode !== "work" && log.some((x) => x.type === "file") && !(last?.allowed && log[log.length - 1].status === "ok")) out.append(el("div", "step", `Agentin dəyişiklikləri ayrıca nüsxədə qalıb: ${r.cwd}`));
 };
 const LOOKS = { Read: "Oxuyur", Grep: "Mətn axtarır", Glob: "Fayl axtarır" };
+/* ---------- taking one run back: first what would change, then the person decides ---------- */
+const BACK = { restore: "əvvəlki halına qayıdır", return: "silinmişdi, qayıdır", remove: "agent yaratmışdı, silinir" };
+const undoBox = (id) => {
+  const box = el("div", "undo"), first = el("button", "see", "Geri qaytar"); first.type = "button"; box.append(first);
+  const say = (text, bad) => box.replaceChildren(el("p", "step" + (bad ? " bad" : ""), text), first);
+  const names = (title, list) => { if (!list.length) return; box.append(el("p", "step", title)); list.slice(0, 40).forEach((t) => box.append(el("p", "name", t))); if (list.length > 40) box.append(el("p", "step", `və daha ${list.length - 40} fayl`)); };
+  const LEFT = "Sonradan dəyişdiyi üçün toxunulmur:";
+  first.onclick = async () => {
+    first.disabled = true;
+    try {
+      const plan = await api("undo?run=" + encodeURIComponent(id));
+      box.replaceChildren();
+      if (!plan.steps.length) say(plan.left.length ? "Bu işin faylları sonradan dəyişib, qaytarılacaq heç nə yoxdur." : "Qaytarılacaq heç nə yoxdur.");
+      if (plan.loose) box.append(el("p", "step bad", "AETHER bu iş bitməmiş bağlanıb. Siyahıda o vaxtdan bəri sizin dəyişdikləriniz də ola bilər."));
+      names(plan.steps.length ? "Geri qayıdacaq:" : "", plan.steps.map((s) => `${s.path}: ${BACK[s.what]}`)); names(LEFT, plan.left);
+      if (plan.steps.length) {
+        const row = el("div", "ask"), no = el("button", "", "Ləğv et"), yes = el("button", "yes", `${plan.steps.length} faylı qaytar`); no.type = yes.type = "button";
+        no.onclick = () => box.replaceChildren(first);
+        yes.onclick = async () => {
+          no.disabled = yes.disabled = true;
+          try { const r = await api("undo", { run_id: id }); say(`${r.done.length} fayl geri qayıtdı.`); first.remove(); names("Toxunulmadı:", r.left); } catch (e) { say(e.message, true); }
+        };
+        row.append(no, yes); box.append(row);
+      }
+    } catch (e) { say(e.message, true); }
+    first.disabled = false;
+  };
+  return box;
+};
 const line = (e) => {
   if (e.type === "text") return el("div", "answer", e.text);
   if (e.type === "tool") return el("div", "step", e.path ? `${LOOKS[e.name] || "Baxır"}: ${e.path === "." ? "bütün qovluq" : e.path}` : e.summary || e.name);
@@ -300,6 +330,8 @@ const entry = (r) => {
   if (r.mode === "write" || r.mode === "work") row("Rejim", r.mode === "work" ? "sərbəst iş" : "yazma, ayrıca nüsxədə");
   (r.decisions || []).forEach((d) => row(d.allowed ? "İcazə" : "Rədd", `${d.action === "apply" ? "faylları dəyişmək" : d.action === "command" ? "əmr" : "fayl"}: ${d.what || "?"}`));
   row("Model", r.model + (r.effort ? `, ${r.effort}` : "")); row("Qovluq", r.folder);
+  if (r.undone) row("Qaytarılıb", `${r.undone} fayl`);
+  if (r.point && r.status !== "running") more.append(undoBox(r.run_id));
   // The answer itself is only in memory, so it can be opened until AETHER is closed.
   if (runs.some((x) => x.run_id === r.run_id && !x.old)) { const b = el("button", "see", "Cavaba bax"); b.type = "button"; b.onclick = () => { tab("task"); show(r.run_id); }; more.append(b); }
   box.append(head, more);

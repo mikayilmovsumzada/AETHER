@@ -5,14 +5,15 @@ The agents themselves live in `agents/` (Codex's part); this file only calls its
 import json
 import os
 import re
-import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import build
+import undo
 from cards import FIELDS, Cards
 
 SECRET = re.compile(
@@ -55,11 +56,9 @@ def about(event, files):
 def uncommitted(folder):
     """How many changes an agent's copy will not have, because it starts from the last commit. None: no Git here."""
     try:
-        done = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"], cwd=folder, timeout=10,
-                              capture_output=True, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (OSError, subprocess.SubprocessError):
+        return undo.git(folder, "status", "--porcelain", "-z", "--no-renames").count(b"\0")
+    except undo.Failed:
         return None
-    return None if done.returncode else done.stdout.count(b"\0")
 
 
 def closed(parts):
@@ -115,8 +114,10 @@ class Agents:
         self.waiting = {}  # run_id -> approvals nobody has answered yet
         self.decided = {}  # approval_id -> True or False
         self.cards = Cards(self.journal.with_name("agents.json"))
+        self.cards.settle(str(build.ROOT))
         self.line = threading.RLock()  # guards the two below
         self.working = {}  # run or job id -> folder an agent is changing right now
+        self.beginning = 0  # starts that are being looked at right now
         self.queue = []  # jobs that wait for their folder, the oldest first
         self.module, self.broken = module, ""
         if module is None:
@@ -161,7 +162,7 @@ class Agents:
         return found
 
     def info(self):
-        out = {"providers": [], "folders": self.folders(), "cards": self.cards.all(), "error": ""}
+        out = {"providers": [], "folders": self.folders(), "cards": self.mine(), "error": ""}
         try:
             out["providers"] = self.call("providers")
         except Refused as e:
@@ -169,12 +170,16 @@ class Agents:
         return out
 
     # ---------- the person's own agents ----------
+    def mine(self):
+        """The cards of the master folder that is open now."""
+        return [c for c in self.cards.all() if c["root"] == str(build.ROOT)]
+
     def card(self, body):
         """Saves a card, or removes one ({"id", "remove": true}). It starts nothing."""
         if body.get("remove") is True:
-            if not self.cards.remove(body.get("id")):
+            if not any(c["id"] == body.get("id") for c in self.mine()) or not self.cards.remove(body.get("id")):
                 raise Refused("unknown_card", "Belə agent yoxdur.")
-            return {"cards": self.cards.all()}
+            return {"cards": self.mine()}
         card = {k: body.get(k) for k in FIELDS}
         if not all(isinstance(v, str) for v in card.values()) or not isinstance(body.get("id", ""), str):
             raise Refused("bad_request", "Sorğu natamamdır.")
@@ -190,13 +195,33 @@ class Agents:
             raise Refused("secret", "Təlimata açar və ya parol yazmayın.")
         if card["folder"] not in {f["path"] for f in self.folders()}:
             raise Refused("invalid_cwd", "Bu qovluqda agent işə salınmır.")
-        saved = self.cards.save({"id": body.get("id", ""), **card})
+        known = not body.get("id") or any(c["id"] == body["id"] for c in self.mine())
+        saved = self.cards.save({"id": body.get("id", ""), "root": str(build.ROOT), **card}) if known else None
         if saved is None:
             raise Refused("unknown_card", "Agent saxlanmadı: silinib və ya siyahı doludur.")
-        return {"cards": self.cards.all(), "id": saved["id"]}
+        return {"cards": self.mine(), "id": saved["id"]}
 
     # ---------- runs ----------
+    @contextmanager
+    def still(self):
+        """Holds every start back while the master folder changes. Refused while an agent works or waits."""
+        with self.line:
+            going = self.module is not None and any(run["finished"] is None for run in self.call("runs"))
+            if going or self.beginning or self.working or any(not j["error"] for j in self.queue):
+                raise Refused("busy", "Agent işləyir və ya növbədə iş var. Əvvəl bitməsini gözləyin və ya dayandırın.")
+            self.queue.clear()  # only failed starts are left
+            yield
+
     def start(self, body):
+        with self.line:
+            self.beginning += 1
+        try:
+            return self.begin(body)
+        finally:
+            with self.line:
+                self.beginning -= 1
+
+    def begin(self, body):
         text = {key: body.get(key) for key in ("provider", "model", "effort", "prompt", "folder")}
         if not all(isinstance(value, str) for value in text.values()):
             raise Refused("bad_request", "Sorğu natamamdır.")
@@ -207,11 +232,11 @@ class Agents:
             raise Refused("unsupported_mode", "Belə rejim yoxdur.")
         if text["folder"] not in {f["path"] for f in self.folders()}:
             raise Refused("invalid_cwd", "Bu qovluqda agent işə salınmır.")
-        card = self.cards.get(body["card"]) if body.get("card") else None
+        card = next((c for c in self.mine() if c["id"] == body["card"]), None) if body.get("card") else None
         if body.get("card") and card is None:
             raise Refused("unknown_card", "Bu agent silinib. Yenidən seçin.")
         self.guard(text["provider"], text["folder"])
-        job = {**text, "id": "job-" + uuid4().hex, "mode": mode, "card": card["name"] if card else "", "asked": time.time(), "error": ""}
+        job = {**text, "id": "job-" + uuid4().hex, "mode": mode, "card": card["name"] if card else "", "asked": time.time(), "error": "", "going": False}
         if card and card["note"]:
             job["prompt"] = f"Daimi təlimat:\n{card['note']}\n\nTapşırıq:\n{text['prompt']}"
         job["title"] = title(text["prompt"])
@@ -231,7 +256,14 @@ class Agents:
             raise Refused("closed_files", "Bu qovluqda açar və ya .env faylı var. Agentlər onlardan hələ qorunmadığı üçün burada işə salınmır.")
 
     def launch(self, job):
+        point = None
         try:
+            if job["mode"] == "work" and undo.kept(build.ROOT / job["folder"]):
+                try:
+                    undo.keep(build.ROOT / job["folder"], Path(job["folder"]).parts, job["id"], "before")
+                except undo.Failed:
+                    raise Refused("no_point", "Bərpa nöqtəsi yaradılmadı, ona görə iş başlamadı. Qovluğun Git-ini yoxlayın.") from None
+                point = {"key": job["id"], "folder": job["folder"], "root": str(build.ROOT)}
             run_id = self.call("start", job["provider"], job["model"], job["effort"], job["prompt"],
                                str(build.ROOT / job["folder"]), mode=job["mode"])
         except BaseException:
@@ -240,7 +272,7 @@ class Agents:
         with self.line:
             if job["id"] in self.working:
                 self.working[run_id] = self.working.pop(job["id"])
-        note = {"title": job["title"], "folder": job["folder"] or build.ROOT.name, "mode": job["mode"], "card": job["card"]}
+        note = {"title": job["title"], "folder": job["folder"] or build.ROOT.name, "mode": job["mode"], "card": job["card"], "point": point}
         self.notes[run_id] = {**note, "was": job["id"]}
         self.write("start", run_id, provider=job["provider"], model=job["model"], effort=job["effort"], **note)
         threading.Thread(target=self.follow, args=(run_id,), daemon=True).start()
@@ -254,7 +286,7 @@ class Agents:
             with self.line:
                 ahead, job = [*self.working.values()], None
                 for j in self.queue:
-                    if j["error"]:
+                    if j["error"] or j["going"]:
                         continue
                     if not any(overlap(j["folder"], f) for f in ahead):
                         job = j
@@ -262,22 +294,68 @@ class Agents:
                     ahead.append(j["folder"])  # whoever came first goes first
                 if job is None:
                     return
-                self.queue.remove(job)
+                job["going"] = True  # it stays in the list until its run is there: keeping the folder takes a moment
                 self.working[job["id"]] = job["folder"]
             try:
                 self.guard(job["provider"], job["folder"])  # a file may have come since it was asked
                 self.launch(job)
+                with self.line:
+                    if job in self.queue:
+                        self.queue.remove(job)
             except Refused as e:
                 with self.line:
                     self.working.pop(job["id"], None)
-                    self.queue.append({**job, "error": e.message})
+                    job.update(error=e.message, going=False)
 
     def follow(self, run_id):
         try:
             self.watch(run_id)
         finally:
+            point = self.notes.get(run_id, {}).get("point")
+            if point:  # the folder is still held, so nothing of the next run gets into this point
+                try:
+                    undo.keep(build.ROOT / point["folder"], Path(point["folder"]).parts, point["key"], "after")
+                except (undo.Failed, OSError):
+                    pass  # it is made when the person asks to take the run back
             if run_id in self.working:
                 self.free(run_id)
+
+    # ---------- taking a run back ----------
+    def point(self, run_id):
+        """Where the run's folder was kept, from the journal, so that it also works after AETHER was closed."""
+        line = next((x for x in self.read(None) if x.get("event") == "start" and x.get("run_id") == run_id), {}) if isinstance(run_id, str) else {}
+        point = line.get("point")
+        if isinstance(point, dict) and isinstance(point.get("root"), str) and point["root"] != str(build.ROOT):
+            raise Refused("other_root", f"Bu iş başqa əsas qovluqda görülüb: {point['root']}. Əvvəl ora keçin.")
+        if not isinstance(point, dict) or not undo.KEY.fullmatch(str(point.get("key"))) or point.get("folder") not in {f["path"] for f in self.folders()} \
+                or not undo.has(build.ROOT / point["folder"], point["key"], "before"):
+            raise Refused("no_point", "Bu tapşırıq üçün bərpa nöqtəsi yoxdur.")
+        return build.ROOT / point["folder"], Path(point["folder"]).parts, point["key"], point["folder"]
+
+    def undo(self, run_id, do=False):
+        """Shows what taking the run back would change; with `do` it is done."""
+        folder, above, key, name = self.point(run_id)
+        hold = "undo-" + uuid4().hex
+        with self.line:
+            if any(overlap(name, f) for f in self.working.values()):
+                raise Refused("busy", "Bu qovluqda agent işləyir və ya işini indicə bitirib. Bir az sonra yenidən basın.")
+            self.working[hold] = name
+        try:
+            loose = not undo.has(folder, key, "after")
+            if loose:  # AETHER was closed during the run, so its own end is not known
+                undo.keep(folder, above, key, "late")
+            end = "late" if loose else "after"
+            steps, left = undo.plan(folder, above, key, end)
+            if not do:
+                return {"steps": [{"path": s[0], "what": s[1]} for s in steps], "left": left, "loose": loose}
+            done, left = undo.back(folder, above, key, end)
+        except undo.Failed:
+            raise Refused("git_failed", "Git əməliyyatı alınmadı. Yenidən yoxlayın.") from None
+        finally:
+            self.free(hold)
+        if done:
+            self.write("undo", run_id, files=[p for p, _ in done][:20], count=len(done))
+        return {"done": [{"path": p, "what": w} for p, w in done], "left": left}
 
     def watch(self, run_id):
         """Waits for the end of a run so that the journal gets it even when no page is looking."""
@@ -338,6 +416,8 @@ class Agents:
     def stop(self, run_id):
         with self.line:
             job = next((j for j in self.queue if j["id"] == run_id), None)
+            if job and job["going"]:
+                raise Refused("busy", "Tapşırıq indicə başlayır. Bir saniyədən sonra yenidən basın.")
             if job:
                 self.queue.remove(job)
         if job:
@@ -360,13 +440,15 @@ class Agents:
 
     def runs(self):
         """This session's runs, newest first, then earlier ones as the journal remembers them."""
+        with self.line:
+            queued = [{**{k: j[k] for k in ("provider", "model", "effort", "title", "folder", "mode", "card")}, "run_id": j["id"], "waiting": 0,
+                       "started": j["asked"], "status": "failed" if j["error"] else "queued", "old": False} for j in self.queue]
         live = []
         if self.module is not None:
             live = [{**run, **self.notes.get(run["run_id"], {}), "old": False,
                      "waiting": len(self.waiting.get(run["run_id"], ()))} for run in self.call("runs")]
-        with self.line:
-            queued = [{**{k: j[k] for k in ("provider", "model", "effort", "title", "folder", "mode", "card")}, "run_id": j["id"], "waiting": 0,
-                       "started": j["asked"], "status": "failed" if j["error"] else "queued", "old": False} for j in self.queue]
+        begun = {run.get("was") for run in live}
+        queued = [job for job in queued if job["run_id"] not in begun]
         have = {run["run_id"] for run in live}
         past = {}
         for line in self.read():
@@ -402,7 +484,10 @@ class Agents:
             if line.get("event") == "start" and ts >= since:
                 found[run_id] = {"run_id": run_id, "started": ts, "ended": None, "tokens": None, "tools": None, "decisions": [],
                                  "status": "running" if run_id in going else "unknown",
+                                 "point": isinstance(line.get("point"), dict), "undone": 0,
                                  **{k: line.get(k) for k in ("provider", "model", "effort", "title", "folder", "mode", "card")}}
+            elif line.get("event") == "undo" and run_id in found:
+                found[run_id]["undone"] += line["count"] if isinstance(line.get("count"), int) else 0
             elif line.get("event") in ("allow", "decline") and run_id in found:
                 found[run_id]["decisions"].append({"allowed": line["event"] == "allow", "action": line.get("action"), "what": line.get("what")})
             elif line.get("event") == "finish" and run_id in found:
