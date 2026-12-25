@@ -65,7 +65,8 @@ FAYL PANELİ
   Mətni dəyişmək: faylı seçin, «Mətni dəyiş», sonra «Dəyişikliyə bax» (Ctrl+S) və «Yadda saxla». «Yeni fayl» da var.
   Köhnə mətn zibildə qalır: «Zibil», faylı seçin, «Köhnə mətni aç». Saxlanmamış mətn paneli bağlayanda itmir.
   Açara və ya parola oxşayan yeni sətir əlavə etmək olmur, faylda əvvəldən olanlar qala bilər.
-  «Bağlı» fayllar (açarlar, parollar, .env, .git) və data qovluğu dəyişdirilmir. Hələlik yalnız AETHER qovluğu görünür.
+  «Bağlı» fayllar (açarlar, parollar, .env, .git) və data qovluğu dəyişdirilmir. Yuxarıdakı düymələrlə AETHER və əsas
+  qovluq arasında keçirsiniz. Hər qovluğun öz zibili var, silinənlər AETHER-in içində saxlanır.
 
 NEXUS
   Yaşıl: işləyir. Sarı: baxmaq lazımdır. Qırmızı: problem. Boş dairə: kənardan yoxlanmır (səbəbi klikləyəndə yazılır).

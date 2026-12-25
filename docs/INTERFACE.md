@@ -66,14 +66,26 @@ tree(root_id, path="") -> [ {"name", "path", "dir": bool, "size", "modified", "c
 read(root_id, path, limit=200_000) -> {"text", "truncated": bool}
 propose(root_id, ops) -> {"plan_id", "ops", "warnings"}     # op: move | rename | delete | mkdir | write
 apply(plan_id) -> {"done", "failed"}                        # the app calls this only after the user clicks approve
-restore(plan_id) -> {"done", "failed"}                      # explicit recovery, occupied paths are skipped
+restore(plan_id, root_id=None) -> {"done", "failed"}        # optional expected origin for panel requests
 ```
 
 Rules:
+- `roots()` lists `aether` first, then the current valid master from `cortex/root.txt`, read on each call.
+  Its ID is `master-` plus 16 hex digits from SHA-256 of the normalized absolute path. Treat IDs as opaque.
+  Unknown or switched roots cannot receive pending changes. A stale plan reports `stale_plan`.
 - Every path is resolved and must stay inside its root (`..`, symlinks and junctions cannot escape).
+  Only `aether` reserves its top-level `data/`. A master operation cannot change AETHER or move an ancestor of it.
 - Closed files are listed by name only: `.env*`, `.dev.vars*`, databases, keys, `.ai-context/private/`, `BurPro/`.
-- Deletes and overwrites preserve the original under `data/trash/` and return its `trash` path in `done`.
-- Restore uses the saved relative paths, reports conflicts and never overwrites. Retry after freeing a destination.
+- Deletes and overwrites return a `trash` path relative to **aether**, regardless of the selected root.
+  Read trash metadata and previews with `tree("aether", ...)` and `read("aether", ...)`.
+  AETHER keeps `data/trash/<plan_id>/`. Master plans use `data/trash/master/<plan_id>/` and require
+  `root.json` with `{"id": str, "path": str, "device": str, "inode": str}`. Use the saved ID to filter
+  plans in the panel. Never treat a missing master record as an AETHER plan.
+  Both layouts use `<step>.path` (UTF-8 path relative to the origin) and `<step>/<original name>`.
+- Pass the selected ID to `restore` in the panel. A missing or changed master, a different directory at the
+  saved location or a mismatched selection raises `AetherError("root_changed", ...)`. Restore uses only the
+  current validated root, never a path supplied by metadata. An occupied destination reports `exists` in
+  `failed` and leaves the backup available for retry. Legacy AETHER plans still support `restore(plan_id)`.
 - `propose` changes nothing.
 - `write` may keep or drop what looks like a key or password in the file, but not add any (`new_secret`, says the line only).
 

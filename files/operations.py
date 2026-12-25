@@ -1,6 +1,7 @@
 """Review changes in memory, apply them once, and restore saved originals on request."""
 
 import codecs
+import json
 import os
 import re
 import stat
@@ -13,10 +14,12 @@ from uuid import uuid4
 from agents.errors import AetherError
 from agents.read_cli import _CREDENTIAL, _PRIVATE_KEY, _TOKEN
 from . import service
+from .transfer import transfer, verify_bytes
 
 _plans = {}
 _lock = Lock()
 _TRASH = ("data", "trash")
+_MASTER_TRASH = (*_TRASH, "master")
 
 
 @dataclass(frozen=True)
@@ -42,9 +45,20 @@ class _Op:
 
 def _path(value):
     parts = tuple(service._parts(value))
-    if not parts or parts[0].casefold() == "data":
+    if not parts:
         raise AetherError("protected_path", "Kök və daxili məlumat qovluğu qorunur.")
     return parts
+
+
+def _protect(root_id, root, parts):
+    if root_id == service._primary():
+        if parts[0].casefold() == "data":
+            raise AetherError("protected_path", "AETHER-in daxili məlumat qovluğu qorunur.")
+        return
+    aether = service._root(service._primary())
+    target = root.joinpath(*parts)
+    if target.is_relative_to(aether) or aether.is_relative_to(target):
+        raise AetherError("protected_path", "AETHER fayllarını yalnız aether bölməsindən dəyişmək olar.")
 
 
 def _parse(item):
@@ -106,10 +120,18 @@ def _stamp(info):
     return ("file", *identity, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
+def _selection_stamp(root_id):
+    if root_id == service._primary():
+        return None
+    with service._target(service._primary(), ("cortex", "root.txt")) as (_, _, info):
+        return _stamp(info)
+
+
 def _snapshot(root_id, ops):
     """Record identities of ancestors and all entries affected by directory moves."""
     state = {}
     expanded = set()
+    root = service._root(root_id)
 
     def visit(path, recursive=False):
         if path in state and (not recursive or path in expanded):
@@ -119,7 +141,7 @@ def _snapshot(root_id, ops):
             if path[:-1] not in state:
                 return
         try:
-            with service._target(root_id, path) as (target, fd, info):
+            with service._at(root, path) as (target, fd, info):
                 state[path] = _stamp(info)
                 if recursive and stat.S_ISDIR(info.st_mode):
                     expanded.add(path)
@@ -131,13 +153,14 @@ def _snapshot(root_id, ops):
             if not path or exc.code != "not_found":
                 raise
             # An 8.3 alias or a spelling with different case may still exist.
-            with service._target(root_id, path[:-1]) as (parent, _, _):
+            with service._at(root, path[:-1]) as (parent, _, _):
                 if os.path.lexists(parent / path[-1]):
                     raise AetherError("invalid_path", "Siyahıdakı tam addan istifadə edin.") from None
 
     if any(op.kind in ("delete", "write") for op in ops):
         try:
-            with service._target(root_id, _TRASH) as (_, _, info):
+            trash = _TRASH if root_id == service._primary() else _MASTER_TRASH
+            with service._target(service._primary(), trash) as (_, _, info):
                 if not stat.S_ISDIR(info.st_mode):
                     raise AetherError("not_directory", "Zibil qovluğu əlçatan deyil.")
         except AetherError as exc:
@@ -191,8 +214,13 @@ def propose(root_id, ops):
         raise AetherError("invalid_ops", "Əməliyyat siyahısı boş və ya yanlışdır.")
     operations = tuple(_parse(item) for item in ops)
     with _lock:
+        root = service._root(root_id)
+        selection = _selection_stamp(root_id)
+        for op in operations:
+            _protect(root_id, root, op.path)
+            if op.to:
+                _protect(root_id, root, op.to)
         before = _snapshot(root_id, operations)
-        root = service._ROOTS[root_id]
         if not os.access(root, os.W_OK):
             raise AetherError("read_only", "Bu qovluğa yazmaq olmur.")
         state = before.copy()
@@ -202,7 +230,7 @@ def propose(root_id, ops):
                 _refuse_new_secrets(root_id, op, before.get(op.path, ("",))[0] == "file")
             _advance(state, op, warnings)
         plan_id = uuid4().hex
-        _plans[plan_id] = root_id, root, operations, before
+        _plans[plan_id] = root_id, root, selection, operations, before
     return {"plan_id": plan_id, "ops": [op.describe(True) for op in operations], "warnings": warnings}
 
 
@@ -226,13 +254,27 @@ def _formatted(text, original):
     return prefix + text.encode("utf-8")
 
 
+def _origin(root_id, root):
+    info = root.stat()
+    return {"id": root_id, "path": str(root), "device": str(info.st_dev), "inode": str(info.st_ino)}
+
+
 def _trash_path(stack, root_id, op, plan_id, index):
-    folder = service._ROOTS[root_id]
-    parts = (*_TRASH, plan_id, str(index))
+    primary = service._primary()
+    folder = service._root(primary)
+    master = root_id != primary
+    parts = (*(_MASTER_TRASH if master else _TRASH), plan_id, str(index))
     for depth, name in enumerate(parts, 1):
         folder = folder / name
         folder.mkdir(exist_ok=depth < len(parts))
-        stack.enter_context(service._target(root_id, parts[:depth], mutation=True))
+        stack.enter_context(service._target(primary, parts[:depth], mutation=True))
+    if master:
+        meta = folder.parent / "root.json"
+        origin = _origin(root_id, service._root(root_id))
+        if not os.path.lexists(meta):
+            _publish(meta, json.dumps(origin, ensure_ascii=False).encode("utf-8"))
+        if _read_origin(parts[:-1]) != origin:
+            _stale()
     # Save only the original relative name. The payload may itself be a directory.
     with (folder.parent / f"{index}.path").open("xb") as record:
         record.write("/".join(op.path).encode("utf-8"))
@@ -266,7 +308,11 @@ def _write(root_id, op, path, expected, backup):
         with open(fd, "rb", closefd=False) as stream:
             original = stream.read()
         payload = _formatted(op.text, original)
-        _publish(backup, original)
+        def verified(temporary, destination):
+            verify_bytes(temporary, original)
+            _rename(temporary, destination)
+
+        _publish(backup, original, verified if root_id != service._primary() else None)
 
     def replace(temporary, destination):
         with service._target(root_id, op.path) as (_, _, info):
@@ -298,13 +344,20 @@ def _execute(root_id, op, state, plan_id, index):
         backup = None
         if op.kind == "delete" or (op.kind == "write" and op.path in state):
             backup = _trash_path(stack, root_id, op, plan_id, index)
-            result["trash"] = backup.relative_to(service._ROOTS[root_id]).as_posix()
+            result["trash"] = backup.relative_to(service._root(service._primary())).as_posix()
         if op.kind == "write":
             _write(root_id, op, source, state.get(op.path), backup)
         elif op.kind == "mkdir":
             source.mkdir()
         elif op.kind == "delete":
-            _rename(source, backup)
+            if root_id == service._primary():
+                _rename(source, backup)
+            else:
+                def unchanged():
+                    if _snapshot(root_id, [op]) != current:
+                        _stale()
+
+                transfer(source, backup, unchanged)
         elif op.case_rename and os.name == "nt":
             target = destination / op.to[-1]
             if os.path.lexists(target) and not os.path.samestat(source.lstat(), target.lstat()):
@@ -321,13 +374,23 @@ def apply(plan_id):
         plan = _plans.pop(plan_id, None) if isinstance(plan_id, str) else None
         if plan is None:
             raise AetherError("unknown_plan", "Plan tapılmadı və ya artıq istifadə olunub.")
-        root_id, root, operations, state = plan
+        root_id, root, selection, operations, state = plan
         done = []
         failed = []
         try:
-            if service._ROOTS.get(root_id) != root or _snapshot(root_id, operations) != state:
-                _stale()
             for index, op in enumerate(operations):
+                try:
+                    selected = service._root(root_id)
+                    stamp = _selection_stamp(root_id)
+                except AetherError:
+                    _stale()
+                if selected != root or stamp != selection:
+                    _stale()
+                if index == 0 and _snapshot(root_id, operations) != state:
+                    _stale()
+                _protect(root_id, root, op.path)
+                if op.to:
+                    _protect(root_id, root, op.to)
                 done.append(_execute(root_id, op, state, plan_id, index))
                 if index + 1 < len(operations):
                     _advance(state, op, [])
@@ -344,49 +407,94 @@ def apply(plan_id):
         return {"done": done, "failed": failed}
 
 
-def _restore_entry(root_id, folder, index):
-    with service._target(root_id, (*folder, index + ".path")) as (_, fd, info):
+def _metadata(folder, name):
+    with service._target(service._primary(), (*folder, name)) as (_, fd, info):
         if not stat.S_ISREG(info.st_mode) or info.st_size > 131_072:
             raise AetherError("invalid_trash", "Bərpa məlumatı yanlışdır.")
         with open(fd, "rb", closefd=False) as stream:
-            destination = _path(stream.read().decode("utf-8"))
+            return stream.read().decode("utf-8")
+
+
+def _read_origin(folder):
+    try:
+        data = json.loads(_metadata(folder, "root.json"))
+        if isinstance(data, dict) and all(isinstance(data.get(k), str) for k in ("id", "path", "device", "inode")):
+            return data
+    except (AetherError, ValueError, RecursionError):
+        pass
+    raise AetherError("invalid_trash", "Bərpa üçün mənbə qovluğunun məlumatı tapılmadı və ya yanlışdır.")
+
+
+def _check_origin(origin, expected):
+    primary = service._primary()
+    if origin is None:
+        if expected is None or expected == primary:
+            return primary
+    else:
+        master = service._master()
+        if master and expected in (None, master[0]) and origin == _origin(*master):
+            return master[0]
+    raise AetherError("root_changed", "Əsas qovluq dəyişib. Bərpa üçün əvvəlki qovluğu seçin.")
+
+
+def _restore_entry(root_id, origin, folder, index):
+    primary = service._primary()
+    destination = _path(_metadata(folder, index + ".path"))
+    root = service._root(root_id)
+    _protect(root_id, root, destination)
     source = (*folder, index, destination[-1])
-    op = _Op("move", source, destination)
-    state = _snapshot(root_id, [op])
+    op = _Op("move", source, destination if origin is None else ())
+    state = _snapshot(primary, [op])
     if source not in state:
         return None  # already restored or the original operation never finished
-    _advance(state.copy(), op, [])
-    _execute(root_id, op, state, None, None)
+    if origin is None:
+        _advance(state.copy(), op, [])
+        _execute(primary, op, state, None, None)
+    else:
+        for path in state:
+            if path[:len(source)] == source and service._closed(destination + path[len(source):]):
+                raise AetherError("closed", "Qorunan yola bərpa etmək olmaz.")
+        with (service._target(primary, source[:-1], mutation=True) as (saved, _, _),
+              service._target(root_id, destination[:-1], mutation=True) as (parent, _, _)):
+            def unchanged():
+                _check_origin(origin, root_id)
+                if _snapshot(primary, [op]) != state:
+                    _stale()
+
+            transfer(saved / source[-1], parent / destination[-1], unchanged)
     return {"path": "/".join(destination), "trash": "/".join(source)}
 
 
-def restore(plan_id):
-    """Recover available originals, leaving conflicts in the trash for a later retry."""
+def restore(plan_id, root_id=None):
+    """Only restore to the original, currently selected directory. Never follow a saved path as a root."""
     if not isinstance(plan_id, str) or not re.fullmatch("[0-9a-f]{32}", plan_id):
         raise AetherError("unknown_plan", "Bərpa planı tapılmadı.")
-    folder = (*_TRASH, plan_id)
-    with _lock:
-        for root_id in service._ROOTS:
+    with _lock, ExitStack() as stack:
+        for base in (_MASTER_TRASH, _TRASH):
+            folder = (*base, plan_id)
             try:
-                with service._target(root_id, folder, mutation=True) as (path, fd, info):
-                    if not stat.S_ISDIR(info.st_mode):
-                        raise AetherError("invalid_trash", "Bərpa qovluğu tapılmadı.")
-                    names = os.listdir(path if os.name == "nt" else fd)
-                    indices = {name.partition(".")[0] for name in names
-                               if re.fullmatch(r"[0-9]+(?:\.path)?", name)}
-                    done, failed = [], []
-                    for index in sorted(indices, key=int):
-                        try:
-                            if index + ".path" not in names:
-                                raise AetherError("missing_metadata", "Əvvəlki yer qeydə alınmayıb.")
-                            entry = _restore_entry(root_id, folder, index)
-                            if entry:
-                                done.append(entry)
-                        except (AetherError, OSError, UnicodeError) as exc:
-                            failed.append({"step": int(index), "code": getattr(exc, "code", "invalid_trash"),
-                                           "message": getattr(exc, "message", "Bərpa mümkün olmadı.")})
-                    return {"done": done, "failed": failed}
+                path, fd, info = stack.enter_context(service._target(service._primary(), folder, mutation=True))
+                break
             except AetherError as exc:
                 if exc.code != "not_found":
                     raise
-    raise AetherError("unknown_plan", "Bərpa planı tapılmadı.")
+        else:
+            raise AetherError("unknown_plan", "Bərpa planı tapılmadı.")
+        if not stat.S_ISDIR(info.st_mode):
+            raise AetherError("invalid_trash", "Bərpa qovluğu tapılmadı.")
+        origin = _read_origin(folder) if base == _MASTER_TRASH else None
+        selected = _check_origin(origin, root_id)
+        names = os.listdir(path if os.name == "nt" else fd)
+        indices = {name.partition(".")[0] for name in names if re.fullmatch(r"[0-9]+(?:\.path)?", name)}
+        done, failed = [], []
+        for index in sorted(indices, key=int):
+            try:
+                if index + ".path" not in names:
+                    raise AetherError("missing_metadata", "Əvvəlki yer qeydə alınmayıb.")
+                entry = _restore_entry(selected, origin, folder, index)
+                if entry:
+                    done.append(entry)
+            except (AetherError, OSError, UnicodeError) as exc:
+                failed.append({"step": int(index), "code": getattr(exc, "code", "invalid_trash"),
+                               "message": getattr(exc, "message", "Bərpa mümkün olmadı.")})
+        return {"done": done, "failed": failed}

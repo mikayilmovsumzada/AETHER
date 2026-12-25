@@ -1,5 +1,6 @@
 """İcazəli qovluqların siyahısı, qovluğa baxış və mətn oxuma."""
 
+import hashlib
 import ntpath
 import os
 import re
@@ -23,11 +24,54 @@ _CLOSED_EXTENSIONS = re.compile(
 )
 
 
+def _primary():
+    return next(iter(_ROOTS))
+
+
+def _master():
+    # The panel can replace this file while the service is running. Never cache its contents.
+    try:
+        with _target(_primary(), ("cortex", "root.txt")) as (_, fd, info):
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 131_072:
+                return None
+            with open(fd, "rb", closefd=False) as stream:
+                value = stream.read(131_073).decode("utf-8-sig").strip()
+        path = Path(value)
+        if not path.is_absolute() or any(c in value for c in "\0\r\n"):
+            return None
+        resolved = path.resolve(strict=True)
+        if (path != resolved or not resolved.is_dir() or resolved == _ROOTS[_primary()]
+                or resolved.parent == resolved or Path.home().resolve().is_relative_to(resolved)):
+            return None
+        for folder in (resolved, *resolved.parents):
+            if folder.name and (_closed(folder.parts) or _invalid_name(folder.name) or _unsafe(folder.lstat())):
+                return None
+        key = os.path.normcase(str(resolved)).encode("utf-8")
+        return "master-" + hashlib.sha256(key).hexdigest()[:16], resolved
+    except (AetherError, OSError, RuntimeError, ValueError):
+        return None
+
+
+def _root(root_id):
+    if isinstance(root_id, str):
+        if root_id in _ROOTS:
+            return _ROOTS[root_id]
+        if re.fullmatch(r"master-[0-9a-f]{16}", root_id):
+            master = _master()
+            if master and master[0] == root_id:
+                return master[1]
+    raise AetherError("unknown_root", "İcazəli qovluq tapılmadı və ya dəyişib.")
+
+
 def roots():
-    return [
-        {"id": root_id, "path": str(root), "writable": os.access(root, os.W_OK)}
-        for root_id, root in _ROOTS.items()
-    ]
+    primary = _ROOTS[_primary()]
+    entries = [{"id": _primary(), "path": str(primary), "writable": os.access(primary, os.W_OK)}]
+    master = _master()
+    if master:
+        key, folder = master
+        entries.append({"id": key, "path": str(folder),
+                        "writable": not folder.is_relative_to(primary) and os.access(folder, os.W_OK)})
+    return entries
 
 
 def _closed(parts):
@@ -125,11 +169,12 @@ def _open_checked(stack, path, parent=None, *, mutation=False):
     return fd, info
 
 
-@contextmanager
 def _target(root_id, parts, *, mutation=False):
-    root = _ROOTS.get(root_id) if isinstance(root_id, str) else None
-    if root is None:
-        raise AetherError("unknown_root", "İcazəli qovluq tapılmadı.")
+    return _at(_root(root_id), parts, mutation=mutation)
+
+
+@contextmanager
+def _at(root, parts, *, mutation=False):
     try:
         with ExitStack() as stack:
             path = root

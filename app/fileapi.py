@@ -5,6 +5,7 @@ A change takes two requests: `propose` checks it and says what would happen, `ap
 """
 import difflib
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -17,6 +18,7 @@ TEXT = 200_000  # characters the editor opens and saves
 MOST = 200  # operations in one plan
 SHOWN = 200  # of one plan, in the journal
 TRASH = "data/trash"
+MASTERS = TRASH + "/master"
 BINS = 50  # deletions listed in the trash at once
 PROGRAM = {"app", "agents", "files", "cortex", "aether.bat"}  # AETHER does not start without these
 
@@ -37,7 +39,7 @@ def difference(old, new):
 class Files:
     def __init__(self, write, module=None):
         self.write = write  # one line into the journal
-        self.plan = None  # the last plan shown: (its number, what it is about)
+        self.plan = None  # the last plan shown: (its number, the name of its folder)
         self.error = ""
         if module is None:
             try:
@@ -57,21 +59,38 @@ class Files:
                 raise Refused(code, message) from None
             raise Refused("failed", f"Fayl xidməti xəta verdi ({type(e).__name__}).") from None
 
+    def roots(self):
+        """AETHER first, then the master folder. `home` is where AETHER itself lives, `own`: this one is AETHER."""
+        found = self.call("roots")
+        return [{**r, "own": n == 0, "home": found[0]["path"]} for n, r in enumerate(found)]
+
     def root(self, root_id):
-        found = next((r for r in self.call("roots") if r["id"] == root_id), None)
+        found = next((r for r in self.roots() if r["id"] == root_id), None)
         if found is None:
-            raise Refused("unknown_root", "İcazəli qovluq tapılmadı.")
+            raise Refused("unknown_root", "Bu qovluq artıq siyahıda deyil: əsas qovluq dəyişib.")
         return found
 
+    @staticmethod
+    def shut(root, path):
+        """Why nothing can be changed at this place. Empty when it can be."""
+        if not root["writable"]:
+            return "Bu qovluğa yazmaq olmur."
+        if root["own"]:
+            return "AETHER-in daxili məlumatıdır, yalnız baxmaq olar." if top(path) == "data" else ""
+        return f"AETHER-in faylları yalnız «{Path(root['home']).name}» bölməsindən dəyişdirilir." if Path(root["path"], path).is_relative_to(root["home"]) else ""
+
     def look(self, root_id, path):
-        """One folder. `fixed` things can be looked at but not changed here."""
-        roots = self.call("roots")
-        root_id = root_id or roots[0]["id"]
-        entries = self.call("tree", root_id, path)
-        for e in entries:
-            e["fixed"] = top(e["path"]) == "data"
+        """One folder. `fixed` things can be looked at but not changed here. The root "mapped" is the one the map shows."""
+        roots = self.roots()
+        if root_id == "mapped":
+            root_id = next((r["id"] for r in roots if Path(r["path"]) == build.ROOT), "")
+            path = path if root_id else ""  # the path belonged to another folder
+        root = self.root(root_id or roots[0]["id"])
+        entries = self.call("tree", root["id"], path)
+        for e in entries:  # a folder that holds AETHER can be opened, but not moved or deleted
+            e["fixed"] = bool(self.shut(root, e["path"])) or not root["own"] and Path(root["home"]).is_relative_to(Path(root["path"], e["path"]))
         return {
-            "root": root_id, "path": path.replace("\\", "/").strip("/"), "entries": entries,
+            "root": root["id"], "path": path.replace("\\", "/").strip("/"), "entries": entries, "fixed": self.shut(root, path),
             "roots": [{"id": r["id"], "name": Path(r["path"]).name, "writable": r["writable"],
                        "mapped": Path(r["path"]) == build.ROOT} for r in roots],
         }
@@ -81,12 +100,8 @@ class Files:
         """A file's text, a mark to notice later changes by, and why it cannot be edited (if it cannot)."""
         root = self.root(root_id)
         got = self.call("read", root_id, path, TEXT)
-        why = ""
-        if not root["writable"]:
-            why = "Bu qovluğa yazmaq olmur."
-        elif top(path) == "data":
-            why = "AETHER-in daxili faylıdır, yalnız baxmaq olar."
-        elif got["truncated"]:
+        why = self.shut(root, path)
+        if not why and got["truncated"]:
             why = f"Fayl çox uzundur: yalnız ilk {TEXT // 1000} min simvolu görünür, burada dəyişmək olmaz."
         return {"path": path, "text": got["text"], "seen": mark(got["text"]), "why": why, "private": self.private(got["text"])}
 
@@ -123,7 +138,8 @@ class Files:
             raise Refused("invalid_ops", f"Bir dəfəyə 1-dən {MOST}-ə qədər əməliyyat olar.")
         if any(not isinstance(op, dict) or op.get("op") not in OPS for op in ops):
             raise Refused("unsupported_op", "Bu əməliyyat hələ yoxdur.")
-        folder = Path(self.root(root_id)["path"])
+        root = self.root(root_id)
+        folder = Path(root["path"])
         self.plan = None
         edit = next((op for op in ops if op["op"] == "write"), None)
         if edit:
@@ -144,48 +160,62 @@ class Files:
             here = folder / op["path"]
             if here.is_dir():
                 op["inside"] = sum(len(names) for _, _, names in os.walk(here))
-            if folder == Path(__file__).resolve().parents[1] and top(op["path"]) in PROGRAM:
+            if root["own"] and folder == Path(__file__).resolve().parents[1] and top(op["path"]) in PROGRAM:
                 warnings.append(f"Bu, AETHER-in öz proqram faylıdır, dəyişsə, AETHER açılmaya bilər — {op['path']}")
-        self.plan = plan["plan_id"]
+        self.plan = plan["plan_id"], folder.name
         return {"plan_id": plan["plan_id"], "ops": plan["ops"], "warnings": warnings}
 
     def apply(self, body):
         """The person's yes. Only the plan that was shown last can be carried out."""
         plan_id = body.get("plan_id")
-        if not isinstance(plan_id, str) or plan_id != self.plan:
+        if not isinstance(plan_id, str) or not self.plan or plan_id != self.plan[0]:
             raise Refused("unknown_plan", "Bu plan artıq etibarlı deyil. Yenidən seçin.")
-        self.plan = None
-        return self.note(self.call("apply", plan_id))
+        name, self.plan = self.plan[1], None
+        return self.note(name, self.call("apply", plan_id))
 
-    def note(self, result):
+    def note(self, name, result):
         keep = lambda items, *keys: [{k: i[k] for k in keys if k in i} for i in items[:SHOWN]]
-        self.write("files", None, done=keep(result["done"], "op", "path", "to", "trash"),
+        self.write("files", None, root=name, done=keep(result["done"], "op", "path", "to", "trash"),
                    failed=keep(result["failed"], "op", "path", "to", "code"))
         return result
 
     # ---------- the trash folder: what a plan deleted or replaced, and where it was ----------
+    # It is always in AETHER: its own deletions in data/trash/<plan>, those of a master folder in data/trash/master/<plan> with
+    # root.json, which says whose they are.
     def saved(self, root, plan_id):
         """What one plan left in the trash and nobody has taken back: {step: item}."""
-        base, found = f"{TRASH}/{plan_id}", {}
-        entries = self.call("tree", root["id"], base)
+        keeper, found = self.keeper(), {}
+        base = f"{TRASH if root['own'] else MASTERS}/{plan_id}"
+        if not root["own"]:
+            try:
+                origin = json.loads(self.call("read", keeper, base + "/root.json")["text"])
+            except (Refused, ValueError):
+                return {}
+            if not isinstance(origin, dict) or origin.get("id") != root["id"]:
+                return {}  # deleted from another folder
+        entries = self.call("tree", keeper, base)
         for e in entries:
             if not e["dir"] or not e["name"].isdigit():
                 continue
-            kept = self.call("tree", root["id"], e["path"])
+            kept = self.call("tree", keeper, e["path"])
             if not kept:
                 continue  # already back in its place
             try:
-                path = self.call("read", root["id"], e["path"] + ".path")["text"]
+                path = self.call("read", keeper, e["path"] + ".path")["text"]
             except Refused:
                 path = None  # deleted before the service wrote places down
             found[int(e["name"])] = {"path": path or kept[0]["name"], "dir": kept[0]["dir"], "known": bool(path),
                                      "taken": bool(path) and os.path.lexists(Path(root["path"], path)), "kept": kept[0]["path"]}
         return found
 
+    def keeper(self):
+        return self.roots()[0]["id"]
+
     def trash(self, root_id):
+        """`kept` paths belong to the root `keeper`, all others to the folder that was asked about."""
         root = self.root(root_id)
         try:
-            entries = self.call("tree", root_id, TRASH)
+            entries = self.call("tree", self.keeper(), TRASH if root["own"] else MASTERS)
         except Refused as e:
             if e.code != "not_found":
                 raise
@@ -197,7 +227,7 @@ class Files:
                 bins.append({"plan_id": e["name"], "ts": e["modified"], "items": [items[n] for n in sorted(items)]})
             if len(bins) == BINS:
                 break
-        return {"root": root_id, "bins": bins}
+        return {"root": root_id, "keeper": self.keeper(), "bins": bins}
 
     def restore(self, body):
         """Puts one deletion back. The service never writes over something that is in the place now."""
@@ -205,8 +235,8 @@ class Files:
         if not isinstance(plan_id, str) or not re.fullmatch("[0-9a-f]{32}", plan_id):
             raise Refused("unknown_plan", "Zibildə belə qeyd yoxdur.")
         items = self.saved(root, plan_id)
-        result = self.call("restore", plan_id)
-        return self.note({
+        result = self.call("restore", plan_id, root["id"])
+        return self.note(Path(root["path"]).name, {
             "done": [{"op": "restore", "path": d["path"]} for d in result["done"]],
             "failed": [{"op": "restore", "path": items.get(f["step"], {}).get("path", "?"), "code": f["code"], "message": f["message"]}
                        for f in result["failed"]],

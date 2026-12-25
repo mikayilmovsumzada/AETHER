@@ -189,7 +189,7 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(self.propose({**write, "text": "password = başqa"})[1]["code"], "new_secret")
         self.assertEqual(self.ask("/api/apply", {"plan_id": plan})[0], 400)  # a refused edit ends the plan before it
         self.assertEqual(self.ask("/api/apply", {"plan_id": self.propose(write)[1]["plan_id"]})[1]["failed"], [])
-        self.assertNotIn("nümunə", self.journal.read_text(encoding="utf-8"))
+        self.assertNotIn("password", self.journal.read_text(encoding="utf-8"))
         for path in ("b/sekil.txt", ".env", "../x", "b"):
             self.assertEqual(self.ask(f"/api/text?root=aether&path={path}")[0], 400, path)
         self.assertEqual(self.ask("/api/text?root=aether&path=a/bir.txt", cookie=False)[0], 403)
@@ -211,6 +211,88 @@ class FilesTest(unittest.TestCase):
         panel = server.fileapi.Files(lambda *a, **k: None, mock.Mock(roots=mock.Mock(side_effect=RuntimeError("x"))))
         with self.assertRaises(Refused):
             panel.look("", "")
+
+
+class MasterFilesTest(FilesTest):
+    """The same panel with a master folder beside AETHER. The tests above run again: nothing changes for AETHER itself."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "cortex").mkdir()
+        self.settings = self.root / "cortex" / "root.txt"
+        self.master = self.root.parent / "Əsas"
+        (self.master / "data").mkdir(parents=True)
+        (self.master / "data" / "x.txt").write_text("bir\n", encoding="utf-8")
+        (self.master / "sil.txt").write_text("köhnə", encoding="utf-8")
+        self.choose(self.master)
+        self.id = self.ask("/api/files")[1]["roots"][1]["id"]
+
+    def choose(self, folder):
+        self.settings.write_text(str(folder), encoding="utf-8")
+
+    def do(self, *ops):
+        plan = self.ask("/api/propose", {"root": self.id, "ops": list(ops)})[1]
+        return plan["plan_id"], self.ask("/api/apply", {"plan_id": plan["plan_id"]})[1]
+
+    def test_the_folder_of_the_map_opens_by_name(self):
+        with mock.patch.object(server.build, "ROOT", self.master):
+            got = self.ask("/api/files?root=mapped&path=data")[1]
+        self.assertEqual((got["root"], got["path"], got["fixed"], [r["mapped"] for r in got["roots"]]), (self.id, "data", "", [False, True]))
+        self.assertFalse(got["entries"][0]["fixed"])  # `data` is closed only in AETHER
+        self.assertTrue(self.ask("/api/files?root=aether&path=data")[1]["fixed"])
+        with mock.patch.object(server.build, "ROOT", self.root.parent):  # shown by the map, not offered here
+            got = self.ask("/api/files?root=mapped&path=yoxdur")[1]
+        self.assertEqual((got["root"], got["path"]), ("aether", ""))
+
+    def test_the_trash_is_kept_apart_and_only_in_aether(self):
+        plan, done = self.do({"op": "delete", "path": "sil.txt"})
+        self.assertEqual(done["failed"], [])
+        self.assertEqual([p.name for p in self.master.iterdir()], ["data"])
+        self.assertEqual(self.ask("/api/trash?root=aether")[1]["bins"], [])
+        got = self.ask(f"/api/trash?root={self.id}")[1]
+        item = got["bins"][0]["items"][0]
+        self.assertEqual((item["path"], item["taken"], got["keeper"]), ("sil.txt", False, "aether"))
+        self.assertEqual(self.ask(f"/api/text?root=aether&path={item['kept']}")[1]["text"], "köhnə")
+        self.assertEqual(self.ask("/api/restore", {"root": "aether", "plan_id": plan})[0], 400)
+        other = self.root.parent / "Başqa"
+        other.mkdir()
+        self.choose(other)
+        self.assertEqual(self.ask("/api/restore", {"root": self.id, "plan_id": plan})[1]["code"], "unknown_root")
+        new = self.ask("/api/files")[1]["roots"][1]["id"]
+        self.assertEqual(self.ask(f"/api/trash?root={new}")[1]["bins"], [])
+        self.assertEqual(self.ask("/api/restore", {"root": new, "plan_id": plan})[1]["code"], "root_changed")
+        self.assertEqual(list(other.iterdir()), [])
+        self.choose(self.master)
+        (self.master / "sil.txt").write_text("başqası", encoding="utf-8")
+        self.assertTrue(self.ask(f"/api/trash?root={self.id}")[1]["bins"][0]["items"][0]["taken"])
+        self.assertEqual(self.ask("/api/restore", {"root": self.id, "plan_id": plan})[1]["failed"][0]["path"], "sil.txt")
+        (self.master / "sil.txt").unlink()
+        self.assertEqual(self.ask("/api/restore", {"root": self.id, "plan_id": plan})[1]["failed"], [])
+        self.assertEqual((self.master / "sil.txt").read_text(encoding="utf-8"), "köhnə")
+        self.assertEqual({f["root"] for f in self.ask("/api/journal?days=1")[1]["files"]}, {"Əsas"})
+
+    def test_a_text_in_the_master_folder(self):
+        got = self.ask(f"/api/text?root={self.id}&path=data/x.txt")[1]
+        self.assertEqual(got["why"], "")
+        done = self.do({"op": "write", "path": "data/x.txt", "text": "iki\n", "seen": got["seen"]})[1]
+        self.assertEqual(done["failed"], [])
+        self.assertEqual((self.master / "data" / "x.txt").read_text(encoding="utf-8"), "iki\n")
+
+    def test_a_yes_after_the_folder_changed_does_nothing(self):
+        plan = self.ask("/api/propose", {"root": self.id, "ops": [{"op": "delete", "path": "sil.txt"}]})[1]["plan_id"]
+        self.choose(self.root)
+        self.assertEqual(self.ask("/api/apply", {"plan_id": plan})[1]["failed"][0]["code"], "stale_plan")
+        self.assertTrue((self.master / "sil.txt").exists())
+        self.assertEqual(self.ask(f"/api/files?root={self.id}")[1]["code"], "unknown_root")
+
+    def test_aether_inside_the_master_folder(self):
+        self.choose(self.root.parent)
+        self.id = self.ask("/api/files")[1]["roots"][1]["id"]
+        by = {e["name"]: e["fixed"] for e in self.ask(f"/api/files?root={self.id}")[1]["entries"]}
+        self.assertEqual((by["nümunə"], by["Əsas"]), (True, False))
+        self.assertIn("nümunə", self.ask(f"/api/files?root={self.id}&path=n%C3%BCmun%C9%99/a")[1]["fixed"])
+        self.assertTrue(self.ask(f"/api/text?root={self.id}&path=n%C3%BCmun%C9%99/a/bir.txt")[1]["why"])
+        self.assertEqual(self.ask("/api/propose", {"root": self.id, "ops": [{"op": "delete", "path": "nümunə/a"}]})[1]["code"], "protected_path")
 
 
 if __name__ == "__main__":

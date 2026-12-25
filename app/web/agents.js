@@ -341,7 +341,7 @@ const entry = (r) => {
 const changed = (f) => {
   const W = window.aetherFiles, box = el("details", "past"), head = el("summary", "run " + (f.failed.length ? "failed" : "ok")), more = el("div", "more");
   box.dataset.id = "files" + f.ts; more.classList.add("wide");
-  head.append(el("i"), el("b", "", f.done.length ? W.summary(f.done) : "fayl əməliyyatı alınmadı"), el("small", "", `${when(f.ts)} · siz, fayl paneli`));
+  head.append(el("i"), el("b", "", f.done.length ? W.summary(f.done) : "fayl əməliyyatı alınmadı"), el("small", "", `${when(f.ts)} · siz, fayl paneli${f.root ? ` · ${f.root}` : ""}`));
   f.done.forEach((o) => more.append(el("span", "", W.where(o) + (o.trash ? ` (zibildə: ${o.trash})` : ""))));
   f.failed.forEach((o) => more.append(el("span", "bad", `alınmadı: ${W.where(o)}`)));
   box.append(head, more);

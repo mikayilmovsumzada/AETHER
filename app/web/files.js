@@ -8,8 +8,10 @@ const STORE = "aether-files";
 const WORDS = { mkdir: ["Yeni qovluq", "yaradıldı", "Qovluğu yarat"], move: ["Köçürüləcək", "köçürüldü", "Köçür"], rename: ["Adı dəyişəcək", "adı dəyişdi", "Adını dəyiş"], delete: ["Silinəcək", "silindi", "Sil"], restore: ["Köhnə yerinə qaytarılacaq", "qaytarıldı", "Geri qaytar"], write: ["Mətn dəyişəcək", "dəyişdirildi", "Yadda saxla"], create: ["Yeni fayl", "yaradıldı", "Faylı yarat"] };
 // Writing keeps the old text in the trash; where there was none, the file is new.
 const verb = (o) => o.op === "write" && (o.new || o.new == null && !o.trash) ? "create" : o.op;
-let saved = {}, data = null, picked = new Set(), moving = null, naming = null, plan = null, bins = null, edit = null, sure = false, asked = 0; // bins: the trash is shown instead of a folder
+let saved = {}, data = null, picked = new Set(), moving = null, naming = null, plan = null, bins = null, edit = null, sure = false, asked = 0, keeper = ""; // keeper: the folder the trash is in; bins: the trash is shown instead of a folder
 try { saved = JSON.parse(sessionStorage.getItem(STORE)) || {}; } catch { /* starts empty */ }
+// Unsaved texts, one for each folder: a text must never end up in another one.
+const drafts = saved.drafts ||= {};
 
 const button = el("button", "panel ui", "Fayllar"); button.id = "filesbtn"; button.type = "button";
 document.querySelector("#agentsbtn").before(button);
@@ -28,12 +30,12 @@ panel.innerHTML = `
 document.body.append(panel);
 const $ = (s) => panel.querySelector(s), list = $("#f-list"), tools = $("#f-tools"), form = $("#f-name"), input = $("#f-name input"), sheet = $("#f-plan"), editor = $("#f-edit"), area = $("#f-edit textarea");
 
-const save = () => { saved.filters = [...filters].map(([k, on]) => [k, [...on]]); try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, root: saved.root, path: saved.path, filters: saved.filters, said: saved.said, draft: saved.draft?.private ? null : saved.draft })); } catch { /* not kept */ } };
+const save = () => { saved.filters = [...filters].map(([k, on]) => [k, [...on]]); try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, root: saved.root, path: saved.path, filters: saved.filters, said: saved.said, drafts: Object.fromEntries(Object.entries(drafts).filter(([, d]) => !d.private)) })); } catch { /* not kept */ } };
 // The message is kept: the map reloads the page by itself a moment after files change.
 const tell = (text, bad) => { saved.said = text ? [text, !!bad] : null; $("#f-msg").textContent = text || ""; $("#f-msg").classList.toggle("bad", !!bad); save(); };
 const api = async (path, body) => {
   let r; try { r = await fetch("/api/" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined); } catch { throw new Error("Server cavab vermədi. AETHER-i yenidən açın."); }
-  const got = await r.json().catch(() => null); if (!r.ok) throw new Error(got?.message || "Sorğu alınmadı."); return got;
+  const got = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error(got?.message || "Sorğu alınmadı."), { code: got?.code }); return got;
 };
 const root = () => data?.roots.find((r) => r.id === data.root);
 const leaf = (p) => p.split("/").pop();
@@ -55,7 +57,7 @@ const free = (e) => !e.closed && !e.fixed && root()?.writable;
 const draw = () => {
   if (!data) return;
   const many = data.roots.length > 1; $("#f-roots").hidden = !many;
-  if (many) $("#f-roots").replaceChildren(...data.roots.map((r) => { const b = el("button", "", r.name); b.type = "button"; b.setAttribute("aria-pressed", r.id === data.root); b.disabled = !!moving; b.onclick = () => go("", r.id); return b; }));
+  if (many) $("#f-roots").replaceChildren(...data.roots.map((r) => { const b = el("button", "", r.name); b.type = "button"; b.setAttribute("aria-pressed", r.id === data.root); b.disabled = !!(moving || edit || plan || naming); b.onclick = () => go("", r.id).then(resume); return b; }));
   const parts = data.path ? data.path.split("/") : [], path = $("#f-path"); path.replaceChildren();
   [root().name, ...(bins ? [] : parts)].forEach((name, i) => { if (i) path.append(el("span", "", "›")); const b = el("button", "", name); b.type = "button"; b.disabled = i === parts.length && !bins; b.onclick = () => go(parts.slice(0, i).join("/")); path.append(b); });
   if (bins) { const b = el("button", "", "Zibil"); b.type = "button"; b.disabled = true; path.append(el("span", "", "›"), b); }
@@ -88,19 +90,19 @@ const bin = (b) => {
 };
 const openTrash = async (quiet) => {
   const mine = ++asked;
-  try { const got = await api("trash?root=" + encodeURIComponent(data.root)); if (mine !== asked) return; bins = got.bins; plan = naming = null; picked.clear(); if (!quiet) tell(""); draw(); } catch (e) { tell(e.message, true); }
+  try { const got = await api("trash?root=" + encodeURIComponent(data.root)); if (mine !== asked) return; bins = got.bins; keeper = got.keeper; plan = naming = null; picked.clear(); if (!quiet) tell(""); draw(); } catch (e) { tell(e.message, true); }
 };
 const act = (text, cls, run, off) => { const b = el("button", cls, text); b.type = "button"; b.onclick = run; b.disabled = !!off; return b; };
 const bar = () => {
   tools.replaceChildren();
-  const fixed = !root().writable || data.path.split("/")[0].toLowerCase() === "data";
+  const fixed = data.fixed;
   if (bins) { tools.append(el("p", "", bins.length ? "Paneldən silinənlər. Geri qaytarmaq üçün birini seçin." : "Paneldən hələ heç nə silinməyib və ya hamısı qaytarılıb.")); return; }
   if (moving) {
     const from = moving[0].split("/").slice(0, -1).join("/");
-    tools.append(el("p", "", `${moving.length === 1 ? `«${leaf(moving[0])}»` : `${moving.length} element`} köçürülür. Hədəf qovluğu açın.`), act("Ləğv et", "", () => { moving = null; draw(); }), act("Bura köçür", "yes", () => propose(moving.map((p) => ({ op: "move", path: p, to: join(data.path, leaf(p)) }))), fixed || from === data.path));
+    tools.append(el("p", "", `${moving.length === 1 ? `«${leaf(moving[0])}»` : `${moving.length} element`} köçürülür. Hədəf qovluğu açın.`), act("Ləğv et", "", () => { moving = null; draw(); }), act("Bura köçür", "yes", () => propose(moving.map((p) => ({ op: "move", path: p, to: join(data.path, leaf(p)) }))), !!fixed || from === data.path));
     return;
   }
-  if (fixed) { tools.append(el("p", "", root().writable ? "AETHER-in daxili qovluğudur, yalnız baxmaq olar." : "Bu qovluğa yazmaq olmur.")); return; }
+  if (fixed) { tools.append(el("p", "", fixed)); return; }
   const n = picked.size;
   if (!n) { tools.append(act("Yeni qovluq", "", () => ask("mkdir", "")), act("Yeni fayl", "", () => ask("create", "")), act("Zibil", "", () => openTrash())); return; }
   const one = [...picked][0], known = n === 1 && root().mapped && B.find(one) >= 0;
@@ -114,13 +116,14 @@ const go = async (path, id = data?.root ?? saved.root, quiet) => {
   const mine = ++asked;
   try {
     const got = await api(`files?root=${encodeURIComponent(id || "")}&path=${encodeURIComponent(path)}`); if (mine !== asked) return;
-    if (data && data.path !== got.path) picker.shut();
+    if (data && (data.path !== got.path || data.root !== got.root)) picker.shut();
     data = got; saved.root = got.root; saved.path = got.path; picked.clear(); naming = null; plan = null; bins = null;
     if (!quiet) tell(""); save(); draw(); list.scrollTop = 0;
   } catch (e) {
     if (mine !== asked) return;
-    if (path) { await go("", id, true); } // the folder may have been moved or deleted meanwhile
-    if (data || !path) tell(e.message, true);
+    if (e.code === "unknown_root" && id !== "mapped") { moving = null; await go("", "mapped", true); } // the master folder was changed
+    else if (path) { await go("", id, true); } // the folder may have been moved or deleted meanwhile
+    if ((data || !path) && !(quiet && e.code === "unknown_root")) tell(e.message, true);
   }
 };
 
@@ -133,7 +136,7 @@ form.onsubmit = (e) => { e.preventDefault(); const name = input.value.trim(); if
 form.querySelector(".no").onclick = () => { naming = null; tell(""); draw(); };
 /* ---------- the text editor: a draft stays until it is saved or thrown away ---------- */
 const dirty = () => !!edit && !edit.why && (edit.seen === null || edit.text !== edit.old);
-const keep = () => { saved.draft = dirty() ? { root: data.root, ...edit } : null; $("#f-edit .yes").disabled = !dirty(); save(); };
+const keep = () => { if (dirty()) drafts[data.root] = edit; else delete drafts[data.root]; $("#f-edit .yes").disabled = !dirty(); save(); };
 // A draft of a file that holds something like a key lives only in this page, never in the browser's storage.
 const PRIVATE = "Faylda açara oxşayan sətir var. Səhifə yenilənsə, saxlanmamış yazı itər.";
 const write = (what) => {
@@ -142,13 +145,13 @@ const write = (what) => {
   $("#f-edit .yes").hidden = !!edit.why; area.readOnly = !!edit.why; area.value = edit.text; area.setAttribute("aria-label", edit.path);
   draw(); keep(); area.focus(); area.setSelectionRange(0, 0); area.scrollTop = 0;
 };
-const load = (path) => api(`text?root=${encodeURIComponent(data.root)}&path=${encodeURIComponent(path)}`);
+const load = (path, id = data.root) => api(`text?root=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`);
 const read = async (path) => { tell(""); try { const got = await load(path); write({ ...got, old: got.text }); } catch (e) { tell(e.message, true); } };
 // The text a change replaced comes back as one more change, so today's text is not lost either.
-const older = async (x) => { tell(""); try { const [now, was] = [await load(x.path), await load(x.kept)]; write({ ...now, old: now.text, text: now.why ? now.text : was.text, note: "Köhnə mətn yazılıb. Saxlayana qədər fayl dəyişmir." }); } catch (e) { tell(e.message, true); } };
+const older = async (x) => { tell(""); try { const [now, was] = [await load(x.path), await load(x.kept, keeper)]; write({ ...now, old: now.text, text: now.why ? now.text : was.text, note: "Köhnə mətn yazılıb. Saxlayana qədər fayl dəyişmir." }); } catch (e) { tell(e.message, true); } };
 const leave = () => {
   if (dirty() && (edit.seen !== null || edit.text) && !sure) { sure = true; tell("Yazdıqlarınız saxlanmayıb. Atmaq üçün bir də «Bağla» basın.", true); return; }
-  edit = null; saved.draft = null; tell(""); go(data.path);
+  edit = null; delete drafts[data.root]; tell(""); go(data.path);
 };
 const check = () => { if (dirty()) propose([{ op: "write", path: edit.path, text: edit.text, seen: edit.seen }]); };
 area.oninput = () => { edit.text = area.value; if (sure) { sure = false; tell(""); } keep(); };
@@ -193,7 +196,7 @@ const apply = async (yes, no) => {
   try {
     const r = plan.restore ? await api("restore", { root: data.root, plan_id: plan.restore }) : await api("apply", { plan_id: plan.plan_id }), bad = r.failed.find((f) => f.code !== "skipped"), trash = r.done.some((d) => d.trash);
     const one = !!plan.restore; moving = null;
-    if (edit && bad) { plan = null; draw(); } else { edit = saved.draft = null; await again(); }
+    if (edit && bad) { plan = null; draw(); } else { if (edit) delete drafts[data.root]; edit = null; await again(); }
     const said = r.done.length ? summary(r.done) + "." : "";
     tell([said, trash && "Zibildən geri qaytarmaq olar.", bad && `Alınmadı${bad.code === "stale_plan" ? "" : `: ${bad.path}`}. ${bad.message}${r.failed.length > 1 ? (one ? ` Daha ${r.failed.length - 1} element də qaytarılmadı.` : ` Qalan ${r.failed.length - 1} əməliyyat dayandırıldı.`) : ""}`].filter(Boolean).join(" "), !!bad);
   } catch (e) { if (edit) { plan = null; draw(); } else await again(); tell(e.message, true); }
@@ -201,16 +204,21 @@ const apply = async (yes, no) => {
 
 /* ---------- opening and closing ---------- */
 const close = () => { if (panel.hidden) return; edit = null; wide = false; panel.classList.remove("wide"); plan = naming = moving = bins = null; picked.clear(); panel.hidden = true; document.body.classList.remove("side"); B.reframe(); save(); };
+// The text that was left unsaved in this folder, if there is one.
+const resume = () => { const d = data && drafts[data.root]; if (!d || edit) return false; write(d); tell("Saxlanmamış mətniniz yerindədir."); return true; };
 const open = async () => {
   // The project or file that was being looked at is the natural place to start.
   const g = B.groups[B.state.grp], f = B.files[B.state.sel], near = f ? f.p.split("/").slice(0, -1).join("/") : g?.dir;
   if (B.busy) B.clear();
   window.aetherAgents?.close(); window.aetherNexus?.close();
   panel.hidden = false; document.body.classList.add("side"); B.reframe();
-  const draft = saved.draft;
-  await go(draft ? draft.path.split("/").slice(0, -1).join("/") : near ?? saved.path ?? "", draft?.root, true);
-  if (draft && data) { const { root: _, ...rest } = draft; write(rest); tell("Saxlanmamış mətniniz yerindədir."); return; }
-  if (saved.said) tell(...saved.said);
+  const said = saved.said, id = drafts[saved.root] ? saved.root : Object.keys(drafts)[0];
+  if (id) await go(drafts[id].path.split("/").slice(0, -1).join("/"), id, true);
+  else if (near != null) await go(near, "mapped", true); // the map's paths belong to the folder it shows
+  else await go(saved.path ?? "", saved.root ?? "mapped", true);
+  if (resume()) return;
+  if (id && data?.root !== id) tell("Əvvəlki əsas qovluqda saxlanmamış mətniniz qalıb. Həmin qovluğu yenidən seçəndə açılacaq.");
+  else if (said) tell(...said);
 };
 button.onclick = () => { saved.said = null; open(); };
 $(".x").onclick = close;

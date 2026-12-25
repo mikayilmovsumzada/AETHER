@@ -478,7 +478,7 @@ class Agents:
         for line in self.read(None):
             run_id, ts = line.get("run_id"), line.get("ts")
             if line.get("event") == "files" and isinstance(ts, (int, float)) and ts >= since:
-                changes.append({"ts": ts, "done": line.get("done") or [], "failed": line.get("failed") or []})
+                changes.append({"ts": ts, "root": line.get("root") or "", "done": line.get("done") or [], "failed": line.get("failed") or []})
             if not isinstance(run_id, str) or not isinstance(ts, (int, float)):
                 continue
             if line.get("event") == "start" and ts >= since:
