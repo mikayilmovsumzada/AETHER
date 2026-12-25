@@ -42,13 +42,19 @@ Rules:
   `--sandbox read-only`. Test that files stay unchanged.
 - `write` is offered only if the provider can ask for approval through this interface; each write run works in its own
   git worktree, so the user reviews the changes before they reach the main copy.
-- `work` (K11, not built yet; `app/` offers it as soon as a model says `"work": true`): the agent works directly in `cwd`, without a
+- `work` (K11, offered on verified Windows CLI versions when a model says `"work": true`): the agent works directly in `cwd`, without a
   worktree. Reading and changing files inside `cwd` and local build, render and test commands run without asking. These always come as
   `approval` first: push, deploy, publishing or sending anything, deleting, installing, anything outside `cwd`, and every command that is not
   known to be harmless (ask by default, never a list of bad commands only). `file` events name what changed. `app/` lets only one `work`
-  run at a time into a folder or its parent.
+  run at a time into a folder or its parent. File tools refuse outside targets. Only exact local command forms
+  in `agents/direct.py` can run automatically. Project tests, build tools and plugins can execute project code,
+  so use trusted projects only. File events report the net changes visible at the end of the run.
+  Codex exposes only AETHER tools and uses workspace-write for commands, with network access off unless
+  explicitly approved for a command. Claude uses a restricted stream-json session with manual permissions.
 - `closes` (K11): true when no mode of this provider can read, search or change the closed names of `files/service.py` inside `cwd`.
-  Until it is true, `app/` refuses to start an agent in a folder that holds such a file.
+  Both providers currently return false. The panel keeps its guard and the runner checks the selected tree
+  before launch, refusing closed files and links. It skips Git metadata directories. This preflight cannot
+  guarantee isolation from arbitrary shell commands or later changes.
 - Start processes with an argument list, never a shell string; the prompt goes through stdin.
 - No secrets in events, logs or errors. Each tool signs in with its own login; AETHER stores no keys.
 

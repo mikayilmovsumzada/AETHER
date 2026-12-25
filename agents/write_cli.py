@@ -70,9 +70,12 @@ class Session:
                 self.final_answer.set()
                 return
         try:
-            self.send({"id": request_id, "result": {"decision": "accept" if allow else "decline"}})
+            self.reply(request_id, allow)
         except (OSError, ValueError):
             raise AetherError("approval_failed", "Cavab agentə çatmadı.") from None
+
+    def reply(self, request_id, allow):
+        self.send({"id": request_id, "result": {"decision": "accept" if allow else "decline"}})
 
     def cancel(self):
         # Called with the run lock held.
@@ -169,6 +172,9 @@ class Session:
             elif method == "item/started" and kind == "commandExecution":
                 self.run.record("tool", name="command_execution", summary="İş nüsxəsində əmr")
 
+    def command_result(self, message):
+        return False
+
     def receive(self, expected_id=None):
         for line in self.run.process.stdout:
             message = json.loads(line)
@@ -177,6 +183,8 @@ class Session:
             if "id" in message and method:
                 self.request(method, params, message["id"])
             elif "id" in message:
+                if self.command_result(message):
+                    continue
                 if expected_id is None or message["id"] != expected_id or "error" in message:
                     raise ValueError
                 return message["result"]

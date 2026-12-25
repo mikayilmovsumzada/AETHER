@@ -65,22 +65,23 @@ class ProviderTests(unittest.TestCase):
             {"slug": "codex-incomplete", "visibility": "list"},
         ]})
 
-        with patch("agents.discovery.subprocess.run") as run:
+        with (patch("agents.discovery.subprocess.run") as run,
+              patch("agents.discovery.supports_work", return_value=False)):
             claude, codex, antigravity = providers()
         run.assert_not_called()
         self.assertEqual(claude, {
-            "id": "claude", "name": "Claude Code", "available": True, "reason": "",
+            "id": "claude", "name": "Claude Code", "available": True, "reason": "", "closes": False,
             "models": [
                 {"id": "claude-test", "efforts": ["low", "medium", "high"],
-                 "default_effort": "medium", "write": False},
-                {"id": "claude-no-effort", "efforts": [], "default_effort": "", "write": False},
+                 "default_effort": "medium", "write": False, "work": False},
+                {"id": "claude-no-effort", "efforts": [], "default_effort": "", "write": False, "work": False},
             ],
         })
         self.assertEqual(codex, {
-            "id": "codex", "name": "Codex", "available": True, "reason": "",
+            "id": "codex", "name": "Codex", "available": True, "reason": "", "closes": False,
             "models": [
                 {"id": "codex-test", "efforts": ["medium", "xhigh"],
-                 "default_effort": "xhigh", "write": False},
+                 "default_effort": "xhigh", "write": False, "work": False},
             ],
         })
         self.assertEqual(antigravity["id"], "antigravity")
@@ -92,9 +93,12 @@ class ProviderTests(unittest.TestCase):
             "slug": "codex-test", "visibility": "list", "supported_reasoning_levels": [],
         }]})
         with (patch("agents.discovery.shutil.which", side_effect=lambda name: name),
+              patch("agents.discovery.supports_work", return_value=True),
               patch("agents.discovery.subprocess.run") as probe):
             probe.return_value = subprocess.CompletedProcess([], 0, stdout=b"--stdio")
-            self.assertTrue(providers()[1]["models"][0]["write"])
+            model = providers()[1]["models"][0]
+            self.assertTrue(model["write"])
+            self.assertTrue(model["work"])
             probe.assert_called_once()
             self.assertEqual(probe.call_args.args[0], ["codex", "app-server", "--help"])
             probe.return_value = subprocess.CompletedProcess([], 0, stdout=b"unsupported")

@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
-from . import discovery, read_cli, worktree, write_cli
+from . import claude_work, codex_work, direct, discovery, read_cli, worktree, write_cli
 from .errors import AetherError
 
 _runs = {}
@@ -38,7 +38,7 @@ class _Run:
 
 def start(provider, model, effort, prompt, cwd, mode="read"):
     """Agent prosesini başladır və sessiyanın ID-sini qaytarır."""
-    if mode not in ("read", "write") or (mode == "write" and provider != "codex"):
+    if mode not in ("read", "write", "work") or (mode == "write" and provider != "codex"):
         raise AetherError("unsupported_mode", "Bu agent seçilmiş rejimi dəstəkləmir.")
     if not isinstance(prompt, str) or not prompt.strip():
         raise AetherError("invalid_prompt", "Tapşırıq boş ola bilməz.")
@@ -47,8 +47,8 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
     except UnicodeError:
         raise AetherError("invalid_prompt", "Tapşırığı UTF-8 formatına çevirmək olmur.") from None
     try:
-        working_dir = Path(cwd).resolve(strict=True)
-        if not working_dir.is_dir():
+        working_dir = Path(cwd).absolute()
+        if not working_dir.is_dir() or working_dir.resolve(strict=True) != working_dir:
             raise NotADirectoryError
     except (OSError, TypeError, ValueError, RuntimeError):
         raise AetherError("invalid_cwd", "İş qovluğu mövcud deyil və ya açıla bilmir.") from None
@@ -67,6 +67,9 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
 
     run_id = uuid4().hex
     work = None
+    if mode == "work" and not discovery.supports_work(provider, executable):
+        raise AetherError("unsupported_mode", "Bu CLI versiyasında iş rejimi yoxlanmayıb.")
+    before = direct.snapshot(working_dir, collect=mode == "work")
     if mode == "write":
         if not discovery.supports_write(executable):
             raise AetherError("unsupported_mode", "Yazma üçün Git və Codex app-server tələb olunur.")
@@ -76,6 +79,9 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
             raise AetherError("worktree_failed", "Git iş nüsxəsini yaratmaq mümkün olmadı.") from None
         working_dir = work.cwd
         args = write_cli.arguments(executable)
+    elif mode == "work":
+        args = (codex_work.arguments(executable) if provider == "codex"
+                else claude_work.arguments(executable, model, effort))
     else:
         args = read_cli.arguments(provider, executable, model, effort)
 
@@ -107,9 +113,13 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
         "status": "running", "started": time.time(), "finished": None,
         "cwd": str(working_dir), "title": model,
     }, process)
-    if work:
-        run.session = write_cli.Session(run, _lock, work)
-        worker = Thread(target=_collect_write, args=(run, prompt), daemon=True)
+    if mode in ("write", "work"):
+        if work:
+            run.session = write_cli.Session(run, _lock, work)
+        else:
+            adapter = codex_work.CodexWork if provider == "codex" else claude_work.ClaudeWork
+            run.session = adapter(run, _lock)
+        worker = Thread(target=_collect_write, args=(run, prompt, before), daemon=True)
     else:
         worker = Thread(target=_collect, args=(run, prompt_bytes), daemon=True)
     with _lock:
@@ -225,11 +235,11 @@ def _collect(run, prompt):
             result["usage"] if result else None)
 
 
-def _collect_write(run, prompt):
+def _collect_write(run, prompt, before):
     session = run.session
     process = run.process
     success = False
-    error = "Codex sessiyası uğursuz başa çatdı."
+    error = "Agent sessiyası uğursuz başa çatdı."
     try:
         try:
             success = session.execute(prompt)
@@ -244,7 +254,7 @@ def _collect_write(run, prompt):
                 _terminate(process)
                 process.wait()
         success = success and process.returncode == 0
-        if success and not run.stopping:
+        if session.work and success and not run.stopping:
             session.review()
     except AetherError as exc:
         success = False
@@ -255,7 +265,16 @@ def _collect_write(run, prompt):
         if process.poll() is None:
             _terminate(process)
             process.wait()
-        session.work.remove_if_clean()
+        if session.work:
+            session.work.remove_if_clean()
+        else:
+            try:
+                for path, change in direct.changes(session.cwd, before):
+                    with _lock:
+                        run.record("file", path=path, change=change)
+            except AetherError as exc:
+                success = False
+                error = exc.message
         _finish(run, success, session.usage, error)
 
 

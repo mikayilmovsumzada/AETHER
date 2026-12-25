@@ -19,6 +19,9 @@ def providers():
         executable = find_cli()
         if executable:
             models = load_models()
+            if models and supports_work(provider_id, executable):
+                for model in models:
+                    model["work"] = True
             if provider_id == "codex" and models and supports_write(executable):
                 for model in models:
                     model["write"] = True
@@ -29,6 +32,7 @@ def providers():
             "id": provider_id,
             "name": name,
             "available": bool(models),
+            "closes": False,
             "reason": reason,
             "models": models,
         })
@@ -36,10 +40,31 @@ def providers():
         "id": "antigravity",
         "name": "Antigravity",
         "available": False,
+        "closes": False,
         "reason": "Antigravity adapteri hələ hazır deyil.",
         "models": [],
     })
     return results
+
+
+# Only enable direct writes for versions with a verified permission protocol.
+_WORK_VERSIONS = {
+    "codex": b"codex-cli 0.180.0-alpha.5.1",
+    "claude": b"2.1.319 (Claude Code)",
+}
+
+
+def supports_work(provider, executable):
+    if provider not in _WORK_VERSIONS or os.name != "nt":
+        return False
+    try:
+        result = subprocess.run(
+            [executable, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        return result.returncode == 0 and result.stdout.strip() == _WORK_VERSIONS[provider]
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def supports_write(executable):
@@ -175,4 +200,5 @@ def _model(model_id, efforts, default_effort):
         "efforts": efforts,
         "default_effort": default_effort,
         "write": False,
+        "work": False,
     }
