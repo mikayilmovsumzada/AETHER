@@ -3,6 +3,8 @@
 The file service lives in `files/` (Codex's part); this file only calls its interface (docs/INTERFACE.md).
 A change takes two requests: `propose` checks it and says what would happen, `apply` does exactly that, once.
 """
+import difflib
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -10,8 +12,8 @@ from pathlib import Path
 import build
 from agentapi import Refused
 
-# Writing text into files is ready in the service since K7; the panel has no editor for it yet.
-OPS = ("mkdir", "move", "rename", "delete")
+OPS = ("mkdir", "move", "rename", "delete", "write")
+TEXT = 200_000  # characters the editor opens and saves
 MOST = 200  # operations in one plan
 SHOWN = 200  # of one plan, in the journal
 TRASH = "data/trash"
@@ -21,6 +23,15 @@ PROGRAM = {"app", "agents", "files", "cortex", "aether.bat"}  # AETHER does not 
 
 def top(path):
     return path.replace("\\", "/").strip("/").split("/")[0].casefold()
+
+
+def mark(text):
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def difference(old, new):
+    lines = lambda text: text.split("\n") if text else []
+    return list(difflib.unified_diff(lines(old), lines(new), n=3, lineterm=""))[2:]
 
 
 class Files:
@@ -65,6 +76,49 @@ class Files:
                        "mapped": Path(r["path"]) == build.ROOT} for r in roots],
         }
 
+    # ---------- the text editor ----------
+    def text(self, root_id, path):
+        """A file's text, a mark to notice later changes by, and why it cannot be edited (if it cannot)."""
+        root = self.root(root_id)
+        got = self.call("read", root_id, path, TEXT)
+        why = ""
+        if not root["writable"]:
+            why = "Bu qovluğa yazmaq olmur."
+        elif top(path) == "data":
+            why = "AETHER-in daxili faylıdır, yalnız baxmaq olar."
+        elif got["truncated"]:
+            why = f"Fayl çox uzundur: yalnız ilk {TEXT // 1000} min simvolu görünür, burada dəyişmək olmaz."
+        elif self.secret(got["text"]):
+            why = "Faylda açara və ya parola oxşayan sətir var, ona görə burada dəyişmək olmaz."
+        return {"path": path, "text": got["text"], "seen": mark(got["text"]), "why": why}
+
+    @staticmethod
+    def secret(text):
+        """The service refuses to write such text; the person should know it before typing, not after."""
+        from agents.read_cli import redact
+        return redact(text) != text
+
+    def written(self, root_id, op):
+        """Checks an edit against the file as it is now. Returns its text on disk (None: a new file)."""
+        path, text, seen = op.get("path"), op.get("text"), op.get("seen")
+        if not isinstance(text, str) or len(text) > TEXT:
+            raise Refused("invalid_text", f"Mətn {TEXT // 1000} min simvoldan uzun ola bilməz.")
+        try:
+            now = self.call("read", root_id, path, TEXT)
+        except Refused as e:
+            if e.code != "not_found":
+                raise
+            if seen is not None:
+                raise Refused("changed", "Bu fayl artıq yerində deyil: silinib və ya köçürülüb.") from None
+            return None
+        if seen is None:
+            raise Refused("exists", "Bu adda fayl artıq var.")
+        if now["truncated"] or mark(now["text"]) != seen:
+            raise Refused("changed", "Siz açandan sonra bu faylı başqa proqram dəyişib. Mətninizi köçürüb saxlayın və faylı yenidən açın.")
+        if now["text"] == text:
+            raise Refused("same", "Mətndə dəyişiklik yoxdur.")
+        return now["text"]
+
     def propose(self, body):
         root_id, ops = body.get("root"), body.get("ops")
         if not isinstance(ops, list) or not 0 < len(ops) <= MOST:
@@ -73,8 +127,19 @@ class Files:
             raise Refused("unsupported_op", "Bu əməliyyat hələ yoxdur.")
         folder = Path(self.root(root_id)["path"])
         self.plan = None
+        edit = next((op for op in ops if op["op"] == "write"), None)
+        if edit:
+            if len(ops) > 1:
+                raise Refused("invalid_ops", "Mətn dəyişikliyi ayrıca təsdiqlənir.")
+            old = self.written(root_id, edit)
+            ops = [{k: v for k, v in edit.items() if k != "seen"}]
         plan = self.call("propose", root_id, ops)
+        if edit and self.written(root_id, edit) != old:  # changed while the plan was made
+            raise Refused("changed", "Fayl indicə dəyişdi. Yenidən yoxlayın.")
         warnings = list(plan["warnings"])
+        if edit:  # the difference says it better
+            warnings, op = [], plan["ops"][0]
+            op.update(new=old is None, diff=difference(old or "", op.pop("text")))
         for op in plan["ops"]:
             if op["op"] == "mkdir":
                 continue
@@ -116,7 +181,7 @@ class Files:
             except Refused:
                 path = None  # deleted before the service wrote places down
             found[int(e["name"])] = {"path": path or kept[0]["name"], "dir": kept[0]["dir"], "known": bool(path),
-                                     "taken": bool(path) and os.path.lexists(Path(root["path"], path))}
+                                     "taken": bool(path) and os.path.lexists(Path(root["path"], path)), "kept": kept[0]["path"]}
         return found
 
     def trash(self, root_id):

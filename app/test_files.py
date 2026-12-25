@@ -138,6 +138,55 @@ class FilesTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/trash?root=aether")[1]["bins"], [])
         self.assertEqual(len(self.ask("/api/journal?days=1")[1]["files"]), 3)
 
+    def test_editing_a_text(self):
+        note = self.root / "a" / "qeyd.txt"
+        note.write_bytes("\ufeffbir — şə\r\niki\r\n".encode())
+        got = self.ask("/api/text?root=aether&path=a/qeyd.txt")[1]
+        self.assertEqual((got["text"], got["why"]), ("bir — şə\niki\n", ""))
+        write = {"op": "write", "path": "a/qeyd.txt", "text": "bir — şə\nüç\n", "seen": got["seen"]}
+        plan = self.propose(write)[1]
+        self.assertEqual([x for x in plan["ops"][0]["diff"] if x[0] in "+-"], ["-iki", "+üç"])
+        self.assertNotIn("text", plan["ops"][0])
+        self.assertIn("iki", note.read_text("utf-8-sig"))
+        done = self.ask("/api/apply", {"plan_id": plan["plan_id"]})[1]["done"][0]
+        self.assertEqual(note.read_bytes(), "\ufeffbir — şə\r\nüç\r\n".encode())
+        kept = self.ask("/api/trash?root=aether")[1]["bins"][0]["items"][0]["kept"]
+        self.assertEqual(kept, done["trash"])
+        old = self.ask(f"/api/text?root=aether&path={kept}")[1]
+        self.assertEqual(old["text"], "bir — şə\niki\n")
+        self.assertTrue(old["why"])  # the trash itself is not edited
+        self.assertNotIn("üç", self.journal.read_text(encoding="utf-8"))
+
+    def test_an_edit_never_covers_someone_elses(self):
+        note, before = self.root / "a" / "bir.txt", self.ask("/api/text?root=aether&path=a/bir.txt")[1]
+        note.write_text("agent yazdı", encoding="utf-8")
+        write = {"op": "write", "path": "a/bir.txt", "text": "mənim", "seen": before["seen"]}
+        self.assertEqual(self.propose(write)[1]["code"], "changed")
+        self.assertEqual(self.propose({**write, "seen": None})[1]["code"], "exists")
+        self.assertEqual(self.propose({**write, "path": "a/yox.txt"})[1]["code"], "changed")
+        now = self.ask("/api/text?root=aether&path=a/bir.txt")[1]["seen"]
+        self.assertEqual(self.propose({**write, "text": "agent yazdı", "seen": now})[1]["code"], "same")
+        self.assertEqual(self.propose({**write, "seen": now}, {"op": "delete", "path": "b"})[1]["code"], "invalid_ops")
+        plan = self.propose({**write, "seen": now})[1]["plan_id"]
+        note.write_text("yenə agent", encoding="utf-8")
+        self.assertEqual(self.ask("/api/apply", {"plan_id": plan})[1]["failed"][0]["code"], "stale_plan")
+        self.assertEqual(note.read_text(encoding="utf-8"), "yenə agent")
+
+    def test_new_long_and_closed_texts(self):
+        long = "ə" * 90_000  # more than the usual size of a request
+        plan = self.propose({"op": "write", "path": "b/yeni.txt", "text": long, "seen": None})[1]
+        self.assertTrue(plan["ops"][0]["new"])
+        self.assertEqual(self.ask("/api/apply", {"plan_id": plan["plan_id"]})[1]["failed"], [])
+        self.assertEqual((self.root / "b" / "yeni.txt").read_text(encoding="utf-8"), long)
+        (self.root / "b" / "uzun.txt").write_text("a" * 200_001, encoding="utf-8")
+        (self.root / "b" / "gizli.txt").write_text("password = nümunə", encoding="utf-8")
+        (self.root / "b" / "sekil.txt").write_bytes(b"\x89PNG\xff\x00")
+        for name in ("uzun.txt", "gizli.txt"):
+            self.assertTrue(self.ask(f"/api/text?root=aether&path=b/{name}")[1]["why"], name)
+        for path in ("b/sekil.txt", ".env", "../x", "b"):
+            self.assertEqual(self.ask(f"/api/text?root=aether&path={path}")[0], 400, path)
+        self.assertEqual(self.ask("/api/text?root=aether&path=a/bir.txt", cookie=False)[0], 403)
+
     def test_the_journal_keeps_what_was_done(self):
         self.ask("/api/apply", {"plan_id": self.propose({"op": "delete", "path": "b"})[1]["plan_id"]})
         got = self.ask("/api/journal?days=1")[1]

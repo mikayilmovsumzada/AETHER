@@ -29,6 +29,7 @@ panel.innerHTML = `
   <div id="a-review"><p id="r-files"></p><pre id="r-diff" tabindex="0" aria-label="Dəyişikliklər"></pre>
     <p id="r-error" role="alert"></p>
     <div class="ask"><button type="button" id="r-back">Geri</button><span></span><button type="button" id="r-no">Rədd et</button><button type="button" id="r-yes" class="yes">Faylları dəyiş</button></div></div>
+  <div id="a-src" class="journal" role="group" aria-label="Mənbə"><button type="button" data-src="aether">AETHER</button><button type="button" data-src="computer">Kompüter</button></div>
   <div id="a-days" class="journal" role="group" aria-label="Müddət"><button type="button" data-days="1">Bu gün</button><button type="button" data-days="7">7 gün</button><button type="button" data-days="30">30 gün</button><button type="button" data-days="0">Hamısı</button></div>
   <div id="a-sum" class="journal"></div>
   <div id="a-past" class="journal"></div>`;
@@ -38,7 +39,7 @@ document.body.append(corner, panel);
 const $ = (id) => panel.querySelector("#" + id);
 const who = $("a-who"), model = $("a-model"), effort = $("a-effort"), folder = $("a-folder"), prompt = $("a-prompt"), out = $("a-out");
 
-const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, tab: panel.dataset.tab, days: saved.days, shown, provider: saved.provider, model: saved.model, effort: saved.effort, mode: saved.mode, folder: folder.value, prompt: prompt.value })); } catch { /* not kept */ } };
+const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, tab: panel.dataset.tab, days: saved.days, src: saved.src, shown, provider: saved.provider, model: saved.model, effort: saved.effort, mode: saved.mode, folder: folder.value, prompt: prompt.value })); } catch { /* not kept */ } };
 const error = (text) => { $("a-error").textContent = text || ""; };
 const api = async (path, body) => {
   const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
@@ -257,15 +258,40 @@ const changed = (f) => {
   box.append(head, more);
   return box;
 };
+// What AuditPulse saw: the person's folders outside AETHER, changed by any program.
+const DID = { create: "yaradıldı", delete: "silindi", modify: "dəyişdirildi", rename: "adı dəyişdi", chmod: "icazəsi dəyişdi", chown: "sahibi dəyişdi", denied: "cəhdi rədd edildi" };
+const name = (path) => path.split("\\").pop() || path;
+const seen = (g) => {
+  const box = el("details", "past"), head = el("summary", "run " + (g.what === "denied" ? "failed" : "seen")), more = el("div", "more"), did = DID[g.what] || g.what;
+  box.dataset.id = "audit" + g.id;
+  head.append(el("i"), el("b", "", g.count === 1 ? `«${name(g.files[0].path)}» ${did}` : `${num(g.count)} element: ${did}`), el("small", "", `${when(g.ts)} · ${g.program || "naməlum proqram"}`));
+  const row = (title, text) => { if (text) more.append(el("span", "", title), el("span", "", text)); };
+  row("Proqram", g.exe || "məlum deyil"); row("İstifadəçi", g.user);
+  if (g.count > 1 && when(g.since) !== when(g.ts)) row("Vaxt", `${when(g.since)} – ${when(g.ts)}`);
+  g.files.forEach((f, i) => { more.append(el("span", "", i ? "" : g.count > 1 ? "Fayllar" : "Fayl"), el("span", "", f.path + (f.to ? ` → ${name(f.to)}` : ""))); });
+  if (g.count > g.files.length) row("", `və daha ${num(g.count - g.files.length)}`);
+  box.append(head, more);
+  return box;
+};
+const computer = (data, sum, box, opened) => {
+  sum.append(el("p", "big", `${num(data.count)}${data.more ? "+" : ""} dəyişiklik`), el("p", "step", `AuditPulse izləyir: ${data.watched.map(name).join(", ") || "heç bir qovluq"}. Qalan qovluqlar burada görünmür.`));
+  const a = el("a", "step", "AuditPulse-u aç"); a.href = "http://localhost:8088/"; a.target = "_blank"; a.rel = "noreferrer"; sum.append(a);
+  let last = "";
+  data.groups.forEach((g) => { const d = day(g.ts); if (d !== last) box.append(el("h3", "", last = d)); const e = seen(g); e.open = opened.has(e.dataset.id); box.append(e); });
+  if (!data.groups.length) box.append(el("p", "step", "Bu müddətdə dəyişiklik olmayıb."));
+  if (data.lines > data.groups.length) box.append(el("p", "step", `Son ${data.groups.length} sətir göstərilir, cəmi ${num(data.lines)}.`));
+};
 let asked = 0;
 const journal = async () => {
   const mine = ++asked, box = $("a-past"), sum = $("a-sum"), days = saved.days ?? "7";
   panel.querySelectorAll("#a-days button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.days === days));
+  const src = saved.src === "computer" ? "computer" : "aether"; panel.querySelectorAll("#a-src button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.src === src));
   let data;
-  try { data = await api("journal?days=" + days); } catch (e) { if (mine === asked) { sum.replaceChildren(el("p", "step bad", e.message)); box.replaceChildren(); } return; }
+  try { data = await api((src === "computer" ? "audit" : "journal") + "?days=" + days); } catch (e) { if (mine === asked) { sum.replaceChildren(el("p", "step bad", e.message)); box.replaceChildren(); } return; }
   if (mine !== asked) return; // another period was picked meanwhile
   const opened = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.id)), top = box.scrollTop;
   sum.replaceChildren(); box.replaceChildren();
+  if (src === "computer") { computer(data, sum, box, opened); box.scrollTop = top; return; }
   if (!data.count) sum.append(el("p", "step", "Bu müddətdə agentlərə tapşırıq verilməyib."));
   const all = { new: 0, cached: 0, out: 0 }, unknown = data.models.reduce((n, m) => n + m.unknown, 0);
   data.models.forEach((m) => { all.new += m.new; all.cached += m.cached; all.out += m.out; });
@@ -281,6 +307,7 @@ const journal = async () => {
 };
 const tab = (name) => { closeReview(); panel.dataset.tab = name; panel.querySelectorAll("#a-tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === name)); if (name === "journal") journal(); save(); };
 panel.querySelectorAll("#a-tabs button").forEach((b) => { b.onclick = () => tab(b.dataset.tab); });
+panel.querySelectorAll("#a-src button").forEach((b) => { b.onclick = () => { saved.src = b.dataset.src; $("a-past").scrollTop = 0; journal(); save(); }; });
 panel.querySelectorAll("#a-days button").forEach((b) => { b.onclick = () => { saved.days = b.dataset.days; journal(); save(); }; });
 
 /* ---------- opening and closing ---------- */
@@ -293,6 +320,7 @@ const open = async (cmd) => {
   window.aetherNexus?.close(); window.aetherFiles?.close();
   const first = panel.hidden;
   panel.hidden = false; document.body.classList.add("side"); if (first) B.reframe();
+  if (cmd?.src) saved.src = cmd.src;
   tab(cmd?.do === "journal" ? "journal" : "task");
   await load();
   if (near && info?.folders.some((x) => x.path === near)) folder.value = near;

@@ -270,12 +270,10 @@ def compose(files, online=False, extra=None):
     data["v"] = hashlib.sha1(json.dumps(shape, ensure_ascii=False).encode()).hexdigest()[:12]
     fonts = ""
     for family, weight, file in [
-        ("Space Grotesk", 500, "space-grotesk-latin-500-normal"), ("Space Grotesk", 500, "space-grotesk-latin-ext-500-normal"),
-        ("Inter", 400, "inter-latin-400-normal"), ("Inter", 400, "inter-latin-ext-400-normal"),
-        ("Inter", 600, "inter-latin-600-normal"), ("Inter", 600, "inter-latin-ext-600-normal"),
+        ("JetBrains Mono", "100 800", "jetbrains-mono-latin-wght-normal"), ("JetBrains Mono", "100 800", "jetbrains-mono-latin-ext-wght-normal"),
     ]:
         raw = base64.b64encode((HERE / "src" / "fonts" / f"{file}.woff2").read_bytes()).decode()
-        rng = "U+0100-02BA,U+1E00-1E9F,U+20A0-20C0" if "-ext-" in file else "U+0000-00FF,U+2000-206F,U+2190-21BB"
+        rng = "U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0" if "-ext-" in file else "U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2190-21BB"
         fonts += f"@font-face{{font-family:'{family}';font-weight:{weight};font-display:block;src:url(data:font/woff2;base64,{raw}) format('woff2');unicode-range:{rng}}}\n"
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     if online:

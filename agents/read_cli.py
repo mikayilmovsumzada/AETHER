@@ -1,9 +1,19 @@
 """Oxuma rejimi üçün CLI arqumentləri və hadisə formatları."""
 
+import json
 import os
 import re
 
 from . import discovery
+
+# Windows PowerShell reads UTF-8 files without a BOM as the old code page and adds a BOM when it writes them.
+WINDOWS_TEXT = (
+    "Commands run in Windows PowerShell 5.1. Text files here are UTF-8, usually without a BOM. "
+    "Begin every command that reads or prints text with [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+    "and always pass -Encoding UTF8 to Get-Content and Select-String. "
+    "To change files prefer apply_patch; never use Set-Content, Add-Content, Out-File or > for text files, "
+    "because they change the encoding. Keep the existing BOM state and line endings."
+)
 
 _READ_TOOLS = {"Read", "Grep", "Glob"}
 _TOKEN_COUNTS = (
@@ -64,6 +74,7 @@ def arguments(provider, executable, model, effort):
             "-c", 'default_permissions="aether_read"',
             # Without this Codex looks for AGENTS.md up to the Git root, which the profile denies in subfolders.
             "-c", "project_root_markers=[]",
+            "-c", f"developer_instructions={json.dumps(WINDOWS_TEXT)}",
             "-c", 'permissions={aether_read={filesystem={":minimal"="read",'
                   '":workspace_roots"={"."="read"}},network={enabled=false}}}',
         ])

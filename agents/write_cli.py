@@ -7,7 +7,7 @@ from threading import Event, Lock
 from uuid import uuid4
 
 from .errors import AetherError
-from .read_cli import redact
+from .read_cli import WINDOWS_TEXT, redact
 from .worktree import _check_path
 
 
@@ -26,7 +26,8 @@ def arguments(executable):
     ):
         args.extend(["-c", setting])
     if os.name == "nt":
-        args.extend(["-c", "features.prefer_mxc=true", "-c", 'windows.sandbox="unelevated"'])
+        args.extend(["-c", "features.prefer_mxc=true", "-c", 'windows.sandbox="unelevated"',
+                     "-c", f"developer_instructions={json.dumps(WINDOWS_TEXT)}"])
     return args
 
 

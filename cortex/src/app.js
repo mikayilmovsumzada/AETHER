@@ -137,7 +137,7 @@ const CORE = !!D.core;
 let awake = false, glowK = CORE ? 0.3 : 1;
 let R;
 try { R = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }); } catch { $("#fail").hidden = false; throw new Error("WebGL yoxdur"); }
-R.setClearColor(new T.Color(0.0008 / 12.92, 0.0013 / 12.92, 0.0036 / 12.92), 1);
+R.setClearColor(new T.Color(0.0012 / 12.92, 0.002 / 12.92, 0.0024 / 12.92), 1);
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(42, 1, 1, 2400), world = new T.Group(); scene.add(world);
 const ctl = new T.OrbitControls(cam, canvas);
 Object.assign(ctl, { enableDamping: true, dampingFactor: 0.07, minDistance: 14, maxDistance: 620, rotateSpeed: 0.55, zoomSpeed: 0.9, autoRotateSpeed: 0.45, autoRotate: !calm });
@@ -179,7 +179,7 @@ lines.frustumCulled = false; world.add(lines);
 // far background
 { const n = 1300, p = new Float32Array(n * 3), c = new Float32Array(n).fill(0); for (let i = 0; i < n; i++) { const [x, y, z] = dir(), r = 700 + rnd() * 500; p.set([x * r, y * r, z * r], i * 3); c[i] = rnd(); }
   const g = new T.BufferGeometry(); g.setAttribute("position", attr(p, 3)); g.setAttribute("r", attr(c, 1));
-  const b = new T.Points(g, new T.ShaderMaterial({ ...glow, uniforms: uni, vertexShader: `attribute float r;uniform float uPx;varying float v;void main(){v=.12+r*r*.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=(1.+r*1.1)*uPx;}`, fragmentShader: `varying float v;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vec3(.62,.7,1.)*v*smoothstep(1.,.2,d),1.);}` })); b.frustumCulled = false; scene.add(b); }
+  const b = new T.Points(g, new T.ShaderMaterial({ ...glow, uniforms: uni, vertexShader: `attribute float r;uniform float uPx;varying float v;void main(){v=.12+r*r*.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=(1.+r*1.1)*uPx;}`, fragmentShader: `varying float v;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vec3(.72,.92,.86)*v*smoothstep(1.,.2,d),1.);}` })); b.frustumCulled = false; scene.add(b); }
 
 // light travelling along links
 const PN = calm ? 0 : 110, pulsePos = new Float32Array(Math.max(1, PN) * 3), pulseCol = new Float32Array(Math.max(1, PN) * 3), pulses = Array.from({ length: PN }, () => ({ l: -1, t: 1, v: 1 }));
@@ -247,8 +247,8 @@ function layout(dt) {
 }
 
 /* ---------- camera ---------- */
-const VIEW = [[0, 0.1, 1], [0.32, 0.16, 1], [0.12, 0.24, 1]], EXT = [[Math.max(...ctr.map((c, g) => Math.abs(c.x) + rad[g] * 1.14)), Math.max(...ctr.map((c, g) => Math.abs(c.y) + rad[g] * 1))], CORE ? [88, 82] : [69, 60], [112, 46]];
-function insets() { const s = innerWidth < 900; if (!s && document.body.classList.contains("nexus")) return { l: 300, r: 300, t: 60, b: 90 }; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("side") ? $("#agents:not([hidden]), #fs:not([hidden])").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
+const VIEW = [[0, 0.1, 1], [0.32, 0.16, 1], [0.12, 0.24, 1]], EXT = [[Math.max(...ctr.map((c, g) => Math.abs(c.x) + rad[g] * 1.14)), Math.max(...ctr.map((c, g) => Math.abs(c.y) + rad[g] * 1))], CORE ? [98, 92] : [69, 60], [112, 46]];
+function insets() { const s = innerWidth < 900; if (!s && document.body.classList.contains("nexus")) return { l: 300, r: 300, t: 60, b: 90 }; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("side") ? $("#agents:not([hidden]), #fs:not([hidden])").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : CORE ? 58 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
 let shift = [0, 0], shiftTo = [0, 0];
 function frame(ext) { const i = insets(), w = Math.max(200, innerWidth - i.l - i.r), h = Math.max(200, innerHeight - i.t - i.b), k = Math.tan(cam.fov * Math.PI / 360); return Math.max(ext[1] / (k * h / innerHeight), ext[0] / (k * cam.aspect * w / innerWidth)); }
 function go(target, dist, dirv, ms = 1300) {

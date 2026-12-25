@@ -47,13 +47,22 @@ for (let r = 0; r < ROWS; r++) {
   }
   grid.push(row);
 }
-const points = grid.flat().filter(Boolean), rings = [], ribs = [], profile = [];
-grid.forEach((row, r) => { if (r % 4 === 0) row.forEach((v, c) => { const w = row[(c + 1) % COLS]; if (v && w) rings.push(v, w); }); });
-for (let c = 0; c < COLS; c += 16) for (let r = 0; r + 1 < ROWS; r++) if (grid[r][c] && grid[r + 1][c]) ribs.push(grid[r][c], grid[r + 1][c]);
+// The skin is a net: points spread evenly over the surface, the larger ones tied to their neighbours. The same head every time.
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const all = grid.flat().filter(Boolean); for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+const spread = (gap) => { // keeps points at least `gap` apart; near(v, reach) lists the kept ones around v
+  const cells = new Map(), kept = [], key = (x, y, z) => `${x},${y},${z}`, cell = (v) => v.p.map((q) => Math.floor(q / gap));
+  const near = (v, reach) => { const [x, y, z] = cell(v), n = Math.ceil(reach / gap), list = []; for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (let k = -n; k <= n; k++) for (const w of cells.get(key(x + i, y + j, z + k)) || []) { const d = len(v.p[0] - w.p[0], v.p[1] - w.p[1], v.p[2] - w.p[2]); if (d < reach && w !== v) list.push([d, w]); } return list; };
+  for (const v of all) { if (near(v, gap).length) continue; const k = key(...cell(v)); cells.has(k) ? cells.get(k).push(v) : cells.set(k, [v]); kept.push(v); }
+  return { kept, near };
+};
+const points = spread(0.026).kept, knots = spread(0.082), net = [], profile = [], tied = new Set();
+knots.kept.forEach((v, i) => (v.i = i));
+knots.kept.forEach((v) => knots.near(v, 0.15).sort((a, b) => a[0] - b[0]).slice(0, 4).forEach(([, w]) => { const k = Math.min(v.i, w.i) * 1e5 + Math.max(v.i, w.i); if (!tied.has(k)) { tied.add(k); net.push(v, w); } }));
 for (const c of [0, COLS / 2]) for (let r = 0; r + 1 < ROWS; r++) if (grid[r][c] && grid[r + 1][c]) profile.push(grid[r][c], grid[r + 1][c]); // forehead, nose, lips, chin
 
 /* ---------- drawing ---------- */
-const uni = { uC: { value: new T.Color("#5c9dff") }, uOn: { value: 0 }, uScan: { value: -9 }, uSize: { value: 450 } };
+const uni = { uC: { value: new T.Color("#5fe8cf") }, uOn: { value: 0 }, uScan: { value: -9 }, uSize: { value: 450 } };
 const glow = { transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending };
 const skin = (k, size) => new T.ShaderMaterial({ ...glow, uniforms: { ...uni, uK: { value: k }, uBig: { value: size } },
   vertexShader: `attribute vec3 n;attribute float c;uniform float uOn,uScan,uSize,uK,uBig;varying float a;
@@ -69,22 +78,43 @@ const geo = (list) => { const g = new T.BufferGeometry(); g.setAttribute("positi
 const add = (parent, obj) => { obj.frustumCulled = false; parent.add(obj); return obj; };
 
 // Head units to map units. Longer front to back than wide, so that the brain sits inside the skull.
-const root = new T.Group(), head = new T.Group(), halo = new T.Group(); root.add(head, halo); B.scene.add(root);
+const root = new T.Group(), head = new T.Group(); root.add(head); B.scene.add(root);
 root.position.set(5.6, -8, 0); root.rotation.y = Math.PI / 2; // the face looks toward the front of the brain (+x)
-root.scale.set(58, 56, 70); halo.position.y = 0.2;
+root.scale.set(58, 56, 70);
 add(head, new T.Points(geo(points), dotSkin));
-add(head, new T.LineSegments(geo(rings), skin(0.17, 1)));
-add(head, new T.LineSegments(geo(ribs), skin(0.09, 1)));
+add(head, new T.Points(geo(knots.kept), (() => { const m = skin(1.15, 1.9); m.fragmentShader = dotSkin.fragmentShader; return m; })()));
+add(head, new T.LineSegments(geo(net), skin(0.42, 1)));
 add(head, new T.LineSegments(geo(profile), skin(0.8, 1)));
 add(head, new T.Points(geo([-0.27, 0.27].map((x) => ({ p: [x, 0.09, 0.8], n: [0, 0, 1] }))), (() => { const m = skin(1.1, 4); m.fragmentShader = dotSkin.fragmentShader; return m; })()));
-[[1.2, 0.22, 0.1], [1.34, -0.16, -0.06]].forEach(([radius, tilt, lean], k) => {
-  const ring = [], n = 220;
-  for (let i = 0; i < n; i++) { if ((i + k * 5) % 23 > 15 - k * 3) continue; for (const j of [i, i + 1]) { const a = j / n * Math.PI * 2; ring.push({ p: [Math.cos(a) * radius, -0.75, Math.sin(a) * radius], n: [0, 1, 0] }); } }
-  const holder = new T.Group(); holder.rotation.set(tilt, 0, lean); add(holder, new T.LineSegments(geo(ring), skin(1 - k * 0.35, 1))); halo.add(holder);
-});
+
+/* ---------- the dial: rings that always face the viewer, the head in their middle ---------- */
+const dial = new T.Group(), DEG = Math.PI / 180, uDial = { value: 0 }; B.scene.add(dial); dial.position.set(5.6, 3, 0);
+const flat = (make) => { // line pieces with a strength of their own
+  const p = [], a = []; make((x, y, k) => { p.push(x, y, 0); a.push(k); });
+  const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(new Float32Array(p), 3)); g.setAttribute("a", new T.BufferAttribute(new Float32Array(a), 1));
+  return add(dial, new T.LineSegments(g, new T.ShaderMaterial({ ...glow, uniforms: { uC: uni.uC, uDial }, vertexShader: "attribute float a;varying float v;void main(){v=a;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+    fragmentShader: "uniform vec3 uC;uniform float uDial;varying float v;void main(){float k=v*uDial;gl_FragColor=vec4(uC*k,k);}" })));
+};
+const on = (r, d) => [Math.cos(d * DEG) * r, Math.sin(d * DEG) * r];
+const line = (put, r, from, to, k) => { for (let d = from; d < to; d += 1.5) { put(...on(r, d), k); put(...on(r, Math.min(to, d + 1.5)), k); } };
+const band = (put, r, w, from, to, k) => { for (let q = 0; q <= w; q += 0.22) line(put, r + q, from, to, k); }; // a thick arc
+{ const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(new Float32Array(3), 3)); // the light behind the head
+  add(dial, new T.Points(g, new T.ShaderMaterial({ ...glow, uniforms: { uC: uni.uC, uDial, uSize: uni.uSize }, vertexShader: "uniform float uSize;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=min(1024.,uSize*560./gl_Position.w);}",
+    fragmentShader: "uniform vec3 uC;uniform float uDial;void main(){float d=max(0.,1.-length(gl_PointCoord-.5)*2.);float k=d*d*.1*uDial;gl_FragColor=vec4(uC*k,k);}" }))); }
+flat((put) => { line(put, 74, 0, 360, 0.3); line(put, 75.4, 0, 360, 0.16); for (const d of [0, 90, 180, 270]) { put(...on(70, d), 0.4); put(...on(93, d), 0.4); } });
+const turning = [
+  [flat((put) => { band(put, 78.6, 0.3, 8, 104, 0.6); band(put, 78.6, 0.3, 196, 262, 0.6); band(put, 78, 1.4, 150, 152, 0.8); }), 1],
+  [flat((put) => { for (let i = 0; i < 90; i++) { const long = i % 9 === 0; put(...on(82.5, i * 4), long ? 0.75 : 0.3); put(...on(long ? 86.5 : 84.3, i * 4), long ? 0.75 : 0.3); } line(put, 81.7, 30, 330, 0.16); }), -0.45],
+  [flat((put) => { band(put, 88.4, 0.5, 20, 92, 0.75); band(put, 88.4, 0.5, 222, 268, 0.45); line(put, 90, 96, 150, 0.6); }), -0.8],
+  [flat((put) => { line(put, 88.4, 0, 360, 0.12); }), 0],
+];
+
+/* ---------- the floor: a grid that fades into the dark ---------- */
+const floor = flat((put) => { const far = 330, step = 22, fade = (x, y) => 0.34 * Math.max(0, 1 - len(x, y) / far); for (let i = -far; i <= far; i += step) for (let j = -far; j < far; j += step) { put(i, j, fade(i, j)); put(i, j + step, fade(i, j + step)); put(j, i, fade(j, i)); put(j + step, i, fade(j + step, i)); } });
+B.scene.add(floor); floor.rotation.x = -Math.PI / 2; floor.position.set(5.6, -98, 0);
 
 /* ---------- life ---------- */
-const MOOD = { idle: ["#5c9dff", 0.085, 0.06], listening: ["#62e8ff", 0.2, 0.16], thinking: ["#a98bff", 0.55, 0.7], asking: ["#ffd34d", 0.12, 0.1] }; // colour, scan speed, ring speed
+const MOOD = { idle: ["#5fe8cf", 0.085, 0.05], listening: ["#7fdcff", 0.2, 0.16], thinking: ["#a98bff", 0.55, 0.7], asking: ["#ffd34d", 0.12, 0.1] }; // colour, scan speed, ring speed
 let mood = "idle", sweep = 0, spin = 0;
 const want = new T.Color(), at = new T.Vector3(), side = new T.Vector3(), middle = new T.Vector3(0, 6, 0);
 B.onFrame((now, dt, W) => {
@@ -95,8 +125,10 @@ B.onFrame((now, dt, W) => {
   uni.uC.value.lerp(want.set(colour), k);
   sweep = (sweep + dt * scan * 3) % 3.4; uni.uScan.value = calm ? -9 : 1.5 - sweep;
   uni.uSize.value = 0.5 * innerHeight * Math.min(devicePixelRatio || 1, 1.6);
-  halo.visible = mood !== "idle"; // the rings turn only while something is happening
-  if (!calm) { spin += dt * turn; halo.children.forEach((h, i) => (h.rotation.y = spin * (i % 2 ? -1 : 1) * (1 + i * 0.35))); }
+  // The dial stays around the lit brain too, paler, and gives way when one file is looked at.
+  uDial.value += (W[1] * (B.busy ? 0.16 : B.awake ? 0.5 : 1) - uDial.value) * k; dial.visible = floor.visible = uDial.value > 0.01;
+  dial.quaternion.copy(B.cam.quaternion);
+  if (!calm) { spin += dt * turn; turning.forEach(([ring, speed]) => (ring.rotation.z = spin * speed)); }
   head.scale.setScalar(mood === "listening" && !calm ? 1 + Math.sin(now / 240) * 0.008 : 1);
 });
 

@@ -6,8 +6,11 @@ const H = window.aetherHead || { set() {}, hit: () => false };
 const bar = document.createElement("form"); bar.id = "cmd"; bar.className = "panel ui";
 bar.innerHTML = '<p id="say" role="status" aria-live="polite" hidden></p><label><span id="mood">gözləyir</span><input type="search" id="order" placeholder="Əmr yaz: tap, aç, geri, kömək" autocomplete="off" spellcheck="false" aria-label="Əmr"></label>';
 document.body.append(bar);
+const name = document.createElement("div"); name.id = "name"; name.className = "ui"; name.setAttribute("aria-hidden", "true");
+name.innerHTML = "<b>AETHER</b><span></span>"; document.body.append(name);
+B.onFrame(() => document.body.classList.toggle("rest", B.dozing)); // the name stands there while the brain sleeps
 const input = bar.querySelector("#order"), say = bar.querySelector("#say"), moodText = bar.querySelector("#mood");
-const NAMES = { idle: ["gözləyir", "#5c9dff"], listening: ["dinləyir", "#62e8ff"], thinking: ["düşünür", "#a98bff"], asking: ["təsdiq gözləyir", "#ffd34d"] };
+const NAMES = { idle: ["gözləyir", "#5fe8cf"], listening: ["dinləyir", "#7fdcff"], thinking: ["düşünür", "#a98bff"], asking: ["təsdiq gözləyir", "#ffd34d"] };
 const HELP = "agentlər: agent panelini açır. codex-ə tapşır: … (claude üçün də): tapşırığı panelə yazır, siz göndərirsiniz. fayllar: qovluqlara baxmaq, köçürmək, ad dəyişmək, silmək. jurnal: agentlərin gördüyü işlər və token xərci. nexus: saytların, botların və tapşırıqların vəziyyəti. beyin (və ya başa klik): beyni yandırır. tap ad: faylı axtarır. aç ad: layihəni və ya faylı açır. geri: bir addım geri. qalaktika, zaman: başqa görünüş.";
 // Lights the brain, wherever the map was.
 const wake = () => { B.setShape(1); B.wake(true); };
@@ -15,7 +18,7 @@ const BRAIN = ["beyin", "beyni", "cortex", "cortexi"];
 
 let back, working = "", now = "idle";
 // While an agent is at work the head keeps thinking (or asking), whatever else happens.
-const feel = (state) => { clearTimeout(back); now = state; const s = state === "idle" && working ? working : state; H.set(s); moodText.textContent = NAMES[s][0]; bar.style.setProperty("--mood", NAMES[s][1]); };
+const feel = (state) => { clearTimeout(back); now = state; const s = state === "idle" && working ? working : state; H.set(s); moodText.textContent = name.lastChild.textContent = NAMES[s][0]; document.documentElement.style.setProperty("--pulse", NAMES[s][1]); };
 window.aetherWorking = (on) => { if (on !== working) { working = on; feel(now); } };
 const answer = (text) => { say.textContent = text; say.hidden = !text; };
 const base = (p) => C.fold(p.split("/").pop());
@@ -65,6 +68,7 @@ bar.onsubmit = (e) => {
 };
 // A search field has no submit button, so Enter is handled here.
 input.addEventListener("keydown", (e) => { if (e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); input.focus(); } });
+feel("idle");
 // The map answers Escape and clicks first, so what was open is noted before it does (the capture phase).
 let busy = false, down = null;
 addEventListener("keydown", (e) => { if (e.key === "Escape") busy = B.busy || document.body.classList.contains("clean") || B.state.cut !== null || document.activeElement !== document.body; }, true);

@@ -60,6 +60,7 @@ else:
     if sys.platform == "win32":
         import tomllib
         config = tomllib.loads("\n".join(args[i+1] for i, arg in enumerate(args) if arg == "-c"))
+        assert "-Encoding UTF8" in config["developer_instructions"]
         assert config["project_root_markers"] == []  # a subfolder run must not look for AGENTS.md above itself
         policy = config["permissions"][config["default_permissions"]]
         assert policy["network"]["enabled"] is False

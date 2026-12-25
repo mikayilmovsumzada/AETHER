@@ -41,6 +41,9 @@ FAYL PANELİ
   Hər əməliyyat əvvəlcə göstərilir, siz təsdiqləməyincə heç nə dəyişmir. Fayl bu arada dəyişibsə, əməliyyat dayanır.
   Silinənlər zibilə (data\trash) köçürülür. Qaytarmaq üçün «Zibil» basın, birini seçin, sonra «Geri qaytar».
   Köhnə yerində başqa fayl varsa, üstünə yazılmır, əvvəlcə oranı boşaldın.
+  Mətni dəyişmək: faylı seçin, «Mətni dəyiş», sonra «Dəyişikliyə bax» (Ctrl+S) və «Yadda saxla». «Yeni fayl» da var.
+  Köhnə mətn zibildə qalır: «Zibil», faylı seçin, «Köhnə mətni aç». Saxlanmamış mətn paneli bağlayanda itmir.
+  Açara və ya parola oxşayan sətri olan fayllar burada yalnız oxunur.
   «Bağlı» fayllar (açarlar, parollar, .env, .git) və data qovluğu dəyişdirilmir. Hələlik yalnız AETHER qovluğu görünür.
 
 NEXUS

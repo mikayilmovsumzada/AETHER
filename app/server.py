@@ -25,6 +25,7 @@ sys.dont_write_bytecode = True
 sys.path[:0] = [str(APP.parent / "cortex"), str(APP.parent), str(APP)]
 
 import agentapi  # noqa: E402
+import audit as auditpulse  # noqa: E402
 import build  # noqa: E402
 import endir  # noqa: E402  the download part of CORTEX
 import fileapi  # noqa: E402
@@ -153,7 +154,8 @@ class Handler(endir.Handler):
         size = self.headers.get("Content-Length", "")
         size = int(size) if size.isascii() and size.isdigit() and len(size) < 9 else 0
         # Read even when it will be refused: closing on unread data makes Windows drop the answer.
-        raw = self.rfile.read(size) if 0 < size <= 65536 else None
+        most = 1 << 20 if self.path == "/api/propose" else 1 << 16  # an edited text comes whole
+        raw = self.rfile.read(size) if 0 < size <= most else None
         if self.headers.get("Host") != f"{HOST}:{port}" or not self.known():
             return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
         # Another local page shares the cookie (cookies ignore ports), so the sender's address is checked too.
@@ -190,6 +192,8 @@ class Handler(endir.Handler):
             return self.answer(agents.runs)
         if what == "files":
             return self.answer(lambda: self.server.files.look(query.get("root", [""])[0], query.get("path", [""])[0]))
+        if what == "text":
+            return self.answer(lambda: self.server.files.text(query.get("root", [""])[0], query.get("path", [""])[0]))
         if what == "trash":
             return self.answer(lambda: self.server.files.trash(query.get("root", [""])[0]))
         if what == "nexus":
@@ -197,6 +201,8 @@ class Handler(endir.Handler):
         days = query.get("days", ["7"])[0]
         if what == "journal" and days in ("0", "1", "7", "30"):
             return self.answer(lambda: agents.past(int(days)))
+        if what == "audit" and days in ("0", "1", "7", "30"):
+            return self.answer(lambda: self.server.audit.past(int(days)))
         if what == "events":
             after = query.get("after", ["0"])[0]
             if after.isdigit() and len(after) < 9:
@@ -247,13 +253,14 @@ class Handler(endir.Handler):
                 left -= len(part)
 
 
-def make(port=PORT, journal=None, agents=None, nexus=None, files=None):
+def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=None):
     server = endir.Server((HOST, port), Handler)
     server.token = secrets.token_urlsafe(24)
     server.map = Map()
     server.agents = agentapi.Agents(journal or build.DATA / "journal.jsonl", agents)
     server.files = fileapi.Files(server.agents.write, files)
     server.nexus = nexus or services.Nexus()
+    server.audit = audit or auditpulse.Audit()
     return server
 
 
