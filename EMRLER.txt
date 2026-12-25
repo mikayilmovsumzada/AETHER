@@ -5,7 +5,7 @@
   .\AETHER.bat
       AETHER-i açır (Chrome və ya Edge pəncərəsi). Qara pəncərəni bağlayanda dayanır.
   .\AETHER.bat --root "C:\Users\user\Desktop\NexusWeb"
-      Xəritədə başqa qovluğu göstərir (yalnız bu dəfə). Daimi etmək üçün yolu cortex\root.txt faylına yazın.
+      İş qovluğunu yalnız bu dəfə dəyişir. Daimi qovluq cortex\root.txt faylında yazılıb (indi NexusWeb).
   .\AETHER.bat --no-open
       Pəncərə açmır, yalnız ünvanı yazır.
 
@@ -27,8 +27,13 @@ APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
   nexus         saytların, botların, tapşırıqların və açar tarixlərinin vəziyyəti
 
 AGENT PANELİ
-  Claude və ya Codex, model, effort və qovluq seçin, tapşırığı yazın, Ctrl+Enter və ya «Göndər».
-  Yalnız oxuma: agent heç nəyi dəyişmir. Yazma (hələlik yalnız Codex): agent ayrıca nüsxədə işləyir, sonda dəyişikliyi
+  Yuxarıda sizin agentləriniz var (Video, Karusel, CTF, Sayt). Birini seçin, tapşırığı yazın, Ctrl+Enter və ya «Göndər».
+  «Dəyiş» agentin adını, modelini, qovluğunu və daimi təlimatını dəyişir. «+ Yeni agent» yenisini yaradır.
+  «Birdəfəlik»: agent yaratmadan Claude və ya Codex, model, effort və qovluq seçirsiniz.
+  Sərbəst iş: agent öz qovluğunda özü işləyir, push, deploy, paylaşım və silmə üçün soruşur (Codex-in K11 işi bitəndə açılacaq,
+  o vaxta qədər belə agent yalnız oxuyur). Bir qovluqda eyni anda bir agent işləyir, qalanları növbədə gözləyir.
+  İçində açar və ya .env olan qovluqda agent işə salınmır (bu da K11 ilə açılacaq).
+  Yalnız oxuma: agent heç nəyi dəyişmir. Nüsxədə yazma (hələlik yalnız Codex): agent ayrıca nüsxədə işləyir, sonda dəyişikliyi
   göstərir və «Faylları dəyiş» basmayınca sizin fayllarınıza heç nə keçmir. Nüsxə son commit-dən götürülür.
   Agent icazə istəyəndə baş qızılı olur. «İcazə ver» basılan əmr qorumadan kənarda işləyir: oxumadan basmayın.
   Qəbul edilməyən dəyişikliklər data\worktrees qovluğunda qalır.
@@ -43,7 +48,7 @@ FAYL PANELİ
   Köhnə yerində başqa fayl varsa, üstünə yazılmır, əvvəlcə oranı boşaldın.
   Mətni dəyişmək: faylı seçin, «Mətni dəyiş», sonra «Dəyişikliyə bax» (Ctrl+S) və «Yadda saxla». «Yeni fayl» da var.
   Köhnə mətn zibildə qalır: «Zibil», faylı seçin, «Köhnə mətni aç». Saxlanmamış mətn paneli bağlayanda itmir.
-  Açara və ya parola oxşayan sətri olan fayllar burada yalnız oxunur.
+  Açara və ya parola oxşayan yeni sətir əlavə etmək olmur, faylda əvvəldən olanlar qala bilər.
   «Bağlı» fayllar (açarlar, parollar, .env, .git) və data qovluğu dəyişdirilmir. Hələlik yalnız AETHER qovluğu görünür.
 
 NEXUS

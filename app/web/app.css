@@ -43,6 +43,18 @@ body.side #corner,body.nexus #corner,body.infiles #corner,body:has(#info:not([hi
 #a-who{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:2px}
 #a-who button{flex:1;text-align:center;padding:6px;border-radius:2px;color:var(--soft)}
 #a-who button[aria-pressed=true]{background:var(--ink);color:#050807;font-weight:600}
+#a-cards{display:flex;flex-wrap:wrap;gap:5px}
+#a-cards button{padding:5px 10px;border:1px solid var(--line);border-radius:2px;font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#a-cards button:hover{border-color:var(--pulse)}
+#a-cards button[aria-pressed=true]{background:var(--ink);color:#050807;border-color:var(--ink);font-weight:600}
+#a-cards button[data-id=""],#a-cards button[data-id="+"]{border-style:dashed}#a-cards button:not([aria-pressed=true])[data-id=""],#a-cards button:not([aria-pressed=true])[data-id="+"]{color:var(--soft)}
+#a-card{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--soft)}
+#a-card p{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
+#a-card button,#a-drop,#a-cancel{padding:5px 12px;border:1px solid var(--line);border-radius:2px;color:var(--ink);font-size:12px}
+#a-card button:hover,#a-cancel:hover{border-color:var(--pulse)}#a-drop{color:#ffb0a6}#a-drop:hover{border-color:#ff6b6b}
+#a-form input{width:100%;font:inherit;font-size:13px;color:var(--ink);background:var(--solid);border:1px solid var(--line);border-radius:2px;padding:7px 9px;-webkit-user-select:text;user-select:text}
+#a-form input:focus{border-color:var(--pulse);outline:0}
+#a-form:not([data-view=edit]) .edit,#a-form[data-view=edit] #a-prompt,#a-form:not([data-view=card]) #a-card,#a-form[data-view=card] :is(.setup,#a-who,#a-mode){display:none}
 #a-note{margin:0;font-size:11.5px;color:var(--soft)}
 #a-form .go{display:flex;align-items:center;gap:10px}
 #a-error{flex:1;margin:0;font-size:12px;color:#ffb0a6}
@@ -53,7 +65,7 @@ body.side #corner,body.nexus #corner,body.infiles #corner,body:has(#info:not([hi
 .run{display:grid;grid-template-columns:8px minmax(0,1fr);column-gap:9px;width:100%;padding:5px 8px;border-radius:2px}
 .run:hover,.run[aria-pressed=true]{background:rgba(170,205,196,.13)}
 .run i{width:8px;height:8px;border-radius:50%;margin-top:6px;background:var(--soft)}
-.run.running i{background:#a98bff;box-shadow:0 0 8px #a98bff}.run.ok i{background:#34e3a1}.run.failed i{background:#ff6b6b}
+.run.queued i{background:none;border:1.5px solid #a98bff}.run.running i{background:#a98bff;box-shadow:0 0 8px #a98bff}.run.ok i{background:#34e3a1}.run.failed i{background:#ff6b6b}
 .run b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .run small{grid-column:2;color:var(--soft);font-size:11.5px}
 #a-head{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--soft)}
@@ -66,7 +78,7 @@ body.side #corner,body.nexus #corner,body.infiles #corner,body:has(#info:not([hi
 #a-out .step.end{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 @media(min-width:901px){body.side #cmd{width:min(480px,calc(100vw - var(--left) - 460px))}body.side #tools kbd{display:none}body.side #tools button{padding-left:9px;padding-right:9px}}
 @media(max-width:1180px) and (min-width:901px){#agents,#fs{--w:340px}body.side #cmd #mood{display:none}body.side #tools{display:none}}
-@media(max-width:900px){#corner{top:120px;right:10px}#agents,#fs{--w:auto;--fill:var(--solid);left:8px;right:8px;top:8px;bottom:8px;z-index:8}body.side #cmd{display:none}#agents select,#agents textarea{font-size:16px}}
+@media(max-width:900px){#corner{top:120px;right:10px}#agents,#fs{--w:auto;--fill:var(--solid);left:8px;right:8px;top:8px;bottom:8px;z-index:8}body.side #cmd{display:none}#agents select,#agents textarea,#agents input{font-size:16px}}
 
 /* ---------- the journal, the panel's second page ---------- */
 #agents[data-tab=journal] .task,#agents:not([data-tab=journal]) .journal{display:none}

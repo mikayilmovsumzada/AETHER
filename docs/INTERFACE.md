@@ -10,8 +10,9 @@ defined in `agents/errors.py` and reused by `files`.
 
 ```python
 providers() -> [ {"id": "claude" | "codex" | "antigravity", "name": str, "available": bool, "reason": str,
-                  "models": [ {"id": str, "efforts": [str], "default_effort": str, "write": bool} ]} ]
-start(provider, model, effort, prompt, cwd, mode="read") -> run_id        # mode: "read" | "write"
+                  "closes": bool,
+                  "models": [ {"id": str, "efforts": [str], "default_effort": str, "write": bool, "work": bool} ]} ]
+start(provider, model, effort, prompt, cwd, mode="read") -> run_id        # mode: "read" | "write" | "work"
 events(run_id, after=0) -> [event]                                       # only events with seq > after
 approve(run_id, approval_id, allow: bool)
 stop(run_id)
@@ -37,6 +38,13 @@ Rules:
   `--sandbox read-only`. Test that files stay unchanged.
 - `write` is offered only if the provider can ask for approval through this interface; each write run works in its own
   git worktree, so the user reviews the changes before they reach the main copy.
+- `work` (K11, not built yet; `app/` offers it as soon as a model says `"work": true`): the agent works directly in `cwd`, without a
+  worktree. Reading and changing files inside `cwd` and local build, render and test commands run without asking. These always come as
+  `approval` first: push, deploy, publishing or sending anything, deleting, installing, anything outside `cwd`, and every command that is not
+  known to be harmless (ask by default, never a list of bad commands only). `file` events name what changed. `app/` lets only one `work`
+  run at a time into a folder or its parent.
+- `closes` (K11): true when no mode of this provider can read, search or change the closed names of `files/service.py` inside `cwd`.
+  Until it is true, `app/` refuses to start an agent in a folder that holds such a file.
 - Start processes with an argument list, never a shell string; the prompt goes through stdin.
 - No secrets in events, logs or errors. Each tool signs in with its own login; AETHER stores no keys.
 

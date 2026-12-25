@@ -5,7 +5,7 @@ const B = window.brain;
 if (B) {
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const STORE = "aether-agents";
-const STATUS = { asking: "təsdiq gözləyir", running: "işləyir", ok: "bitdi", failed: "alınmadı", stopped: "dayandırıldı", unknown: "yarımçıq" };
+const STATUS = { queued: "növbədədir", asking: "təsdiq gözləyir", running: "işləyir", ok: "bitdi", failed: "alınmadı", stopped: "dayandırıldı", unknown: "yarımçıq" };
 let info = null, runs = [], shown = null, log = [], known = "", timer = 0, saved = {};
 try { saved = JSON.parse(sessionStorage.getItem(STORE)) || {}; } catch { /* starts empty */ }
 
@@ -15,13 +15,17 @@ const panel = el("aside", "panel ui"); panel.id = "agents"; panel.hidden = true;
 panel.innerHTML = `
   <header><h2 id="a-tabs"><button type="button" data-tab="task">Agentlər</button><button type="button" data-tab="journal">Jurnal</button></h2><button type="button" id="a-close" aria-label="Bağla">✕</button></header>
   <form id="a-form" class="task" autocomplete="off">
+    <div id="a-cards" role="group" aria-label="Agentlərim"></div>
+    <div id="a-card"><p></p><button type="button" id="a-change">Dəyiş</button></div>
+    <label class="edit">Ad<input id="a-name" maxlength="40" placeholder="Məsələn: Video"></label>
     <div id="a-who" role="group" aria-label="Agent"></div>
-    <div class="pick"><label>Model<select id="a-model"></select></label><label>Effort<select id="a-effort"></select></label></div>
-    <label>Qovluq<select id="a-folder"></select></label>
-    <div id="a-mode" role="group" aria-label="Rejim"><button type="button" data-mode="read">Yalnız oxuma</button><button type="button" data-mode="write">Yazma</button></div>
+    <div class="pick setup"><label>Model<select id="a-model"></select></label><label>Effort<select id="a-effort"></select></label></div>
+    <label class="setup">Qovluq<select id="a-folder"></select></label>
+    <div id="a-mode" role="group" aria-label="Rejim"><button type="button" data-mode="read">Yalnız oxuma</button><button type="button" data-mode="write">Nüsxədə yazma</button><button type="button" data-mode="work">Sərbəst iş</button></div>
+    <label class="edit">Daimi təlimat<textarea id="a-rules" rows="7" maxlength="4000" placeholder="Bu agent hər tapşırıqda nəyə əməl etsin?"></textarea></label>
     <textarea id="a-prompt" rows="4" placeholder="Tapşırığı yazın. Ctrl+Enter göndərir." aria-label="Tapşırıq"></textarea>
     <p id="a-note"></p>
-    <div class="go"><p id="a-error" role="alert"></p><button type="submit" id="a-send">Göndər</button></div>
+    <div class="go"><p id="a-error" role="alert"></p><button type="button" id="a-drop" class="edit">Sil</button><button type="button" id="a-cancel" class="edit">Ləğv et</button><button type="submit" id="a-send">Göndər</button></div>
   </form>
   <div id="a-runs" class="task" aria-label="Tapşırıqlar"></div>
   <div id="a-head" class="task" hidden><span id="a-title"></span><button type="button" id="a-stop">Dayandır</button></div>
@@ -39,7 +43,7 @@ document.body.append(corner, panel);
 const $ = (id) => panel.querySelector("#" + id);
 const who = $("a-who"), model = $("a-model"), effort = $("a-effort"), folder = $("a-folder"), prompt = $("a-prompt"), out = $("a-out");
 
-const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, tab: panel.dataset.tab, days: saved.days, src: saved.src, shown, provider: saved.provider, model: saved.model, effort: saved.effort, mode: saved.mode, folder: folder.value, prompt: prompt.value })); } catch { /* not kept */ } };
+const save = () => { try { sessionStorage.setItem(STORE, JSON.stringify({ open: !panel.hidden, tab: panel.dataset.tab, days: saved.days, src: saved.src, shown, provider: saved.provider, model: saved.model, effort: saved.effort, mode: saved.mode, card: saved.card, folder: folder.value, prompt: prompt.value })); } catch { /* not kept */ } };
 const error = (text) => { $("a-error").textContent = text || ""; };
 const api = async (path, body) => {
   const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
@@ -58,15 +62,25 @@ const fillEfforts = () => {
   fillMode();
 };
 // Writing is offered only where the agent can ask first. The choice falls back to reading by itself.
-const canWrite = () => !!provider()?.models.find((x) => x.id === model.value)?.write;
-const mode = () => canWrite() && saved.mode === "write" ? "write" : "read";
+const place = () => info?.folders.find((f) => f.path === folder.value);
+const can = (what) => { const m = provider()?.models.find((x) => x.id === model.value); return what === "write" ? !!m?.write && place()?.uncommitted != null : what === "work" ? !!m?.work : what === "read"; };
+const mode = () => can(saved.mode) ? saved.mode : "read";
+const shut = () => !!place()?.closed && !provider()?.closes;
 const fillMode = () => {
-  $("a-mode").hidden = !canWrite();
-  panel.querySelectorAll("#a-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode()));
+  const edits = form.dataset.view === "edit";
+  // A card may already ask for a way of working that the agent does not have yet; until then it only reads.
+  panel.querySelectorAll("#a-mode button").forEach((b) => { b.hidden = !can(b.dataset.mode) && !(edits && b.dataset.mode === "work"); });
+  $("a-mode").hidden = panel.querySelectorAll("#a-mode button:not([hidden])").length < 2;
+  panel.querySelectorAll("#a-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === (edits && saved.mode === "work" ? "work" : mode())));
   // Reading is closed to the chosen folder (checked with a real run, K7). A writing run can still read around its copy.
   const outside = saved.provider === "codex" ? " Codex bu rejimdə nüsxədən kənardakı faylları da oxuya bilər." : "";
-  $("a-note").textContent = mode() === "write"
-    ? "Agent ayrıca nüsxədə işləyir. Siz qəbul etməyincə fayllarınız dəyişmir." + (info?.uncommitted ? ` Nüsxə son commit-dən götürülür: ${info.uncommitted} commit edilməmiş dəyişiklik orada olmayacaq.` : "") + outside
+  $("a-send").disabled = !edits && (!provider()?.available || shut());
+  const left = place()?.uncommitted;
+  $("a-note").textContent = shut() ? "Bu qovluqda açar və ya .env faylı var. Agentlər onlardan hələ qorunmadığı üçün burada işə salınmır."
+    : saved.mode === "work" && !can("work") ? "Sərbəst iş rejimi hələ hazır deyil: agent indi yalnız oxuyur və cavab yazır."
+    : mode() === "work" ? "Agent bu qovluqda özü işləyir. Push, deploy, paylaşım, silmə və quraşdırma üçün sizdən soruşur."
+    : mode() === "write"
+    ? "Agent ayrıca nüsxədə işləyir. Siz qəbul etməyincə fayllarınız dəyişmir." + (left ? ` Nüsxə son commit-dən götürülür: ${left} commit edilməmiş dəyişiklik orada olmayacaq.` : "") + outside
     : "Yalnız oxuma: heç nəyi dəyişə bilməz. Oxuduğu mətn modelə göndərilir.";
 };
 // The first choice is a middle model, not the dearest one: every run spends the plan's limit.
@@ -78,14 +92,49 @@ const choose = (id) => {
   (p?.models || []).forEach((m) => option(model, m.id, m.id));
   if (p?.models.length) model.value = p.models.some((m) => m.id === saved.model) ? saved.model : usual(p);
   fillEfforts();
-  $("a-send").disabled = !p?.available;
   error(p && !p.available ? p.reason : info?.error);
   save();
 };
 model.onchange = () => { saved.model = model.value; fillEfforts(); save(); };
 effort.onchange = () => { saved.effort = effort.value; save(); };
-folder.onchange = save; prompt.oninput = save;
+folder.onchange = () => { fillMode(); save(); }; prompt.oninput = save;
 panel.querySelectorAll("#a-mode button").forEach((b) => { b.onclick = () => { saved.mode = b.dataset.mode; fillMode(); save(); }; });
+
+/* ---------- the person's own agents: a name, a folder, a model and standing instructions ---------- */
+const form = $("a-form"), card = () => info?.cards.find((c) => c.id === saved.card);
+let dropping = false;
+const view = (name) => {
+  form.dataset.view = name; dropping = false; $("a-drop").textContent = "Sil"; $("a-drop").hidden = !saved.card;
+  $("a-send").textContent = name === "edit" ? "Saxla" : "Göndər";
+  $("a-cards").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.id === (name === "edit" && !saved.card ? "+" : saved.card || "")));
+  const c = card(); if (c) $("a-card").querySelector("p").textContent = [model.value, effort.value].filter(Boolean).join(", ") + ` · ${place()?.name || c.folder}`;
+  fillMode();
+};
+const pick = (id) => {
+  saved.card = id; const c = card(); if (!c) { saved.card = ""; if (!can(saved.mode)) saved.mode = "read"; }
+  if (c) { Object.assign(saved, { model: c.model, effort: c.effort, mode: c.mode }); folder.value = c.folder; choose(c.provider); }
+  view(c ? "card" : "once");
+  if (c && !place()) { error(`«${c.folder}» qovluğu yoxdur. Agentin qovluğunu dəyişin.`); $("a-send").disabled = true; }
+  save();
+};
+const drawCards = () => {
+  const box = $("a-cards"), add = (id, text, act) => { const b = el("button", "", text); b.type = "button"; b.dataset.id = id; b.onclick = act; box.append(b); };
+  box.replaceChildren(); info.cards.forEach((c) => add(c.id, c.name, () => { error(""); pick(c.id); prompt.focus(); }));
+  if (info.cards.length) add("", "Birdəfəlik", () => { error(""); pick(""); });
+  add("+", "+ Yeni agent", () => { saved.card = ""; edit(); });
+};
+const edit = () => { const c = card(); error(""); $("a-name").value = c?.name || ""; $("a-rules").value = c?.note || ""; if (!c) saved.mode = "work"; view("edit"); $("a-name").focus(); };
+const keepCard = async () => {
+  const c = { name: $("a-name").value, note: $("a-rules").value, provider: saved.provider || "", model: model.value, effort: effort.value, folder: folder.value, mode: saved.mode === "work" ? "work" : mode() };
+  if (saved.card) c.id = saved.card;
+  const got = await api("card", c); info.cards = got.cards; drawCards(); pick(got.id);
+};
+$("a-change").onclick = edit;
+$("a-cancel").onclick = () => { error(""); pick(saved.card || info?.cards[0]?.id || ""); };
+$("a-drop").onclick = async () => {
+  if (!dropping) { dropping = true; $("a-drop").textContent = "Silinsin?"; return; }
+  try { info.cards = (await api("card", { id: saved.card, remove: true })).cards; drawCards(); pick(info.cards[0]?.id || ""); } catch (e) { error(e.message); }
+};
 
 const load = async () => {
   try { info = await api("agents"); } catch (e) { error(e.message); return; }
@@ -95,14 +144,18 @@ const load = async () => {
   folder.replaceChildren(); info.folders.forEach((f) => option(folder, f.path, f.name));
   folder.value = info.folders.some((f) => f.path === wanted) ? wanted : "";
   choose(info.providers.some((p) => p.id === saved.provider) ? saved.provider : info.providers.find((p) => p.available)?.id);
+  if (form.dataset.view === "edit") { drawCards(); view("edit"); return; } // the panel was opened again over an unsaved card
+  drawCards(); pick(saved.card ?? info.cards[0]?.id ?? "");
 };
 
 $("a-form").onsubmit = async (e) => {
   e.preventDefault();
+  if (form.dataset.view === "edit") { try { await keepCard(); } catch (err) { error(err.message); } return; }
+  if ($("a-send").disabled) return;
   if (!prompt.value.trim()) return error("Tapşırıq boşdur.");
   error(""); $("a-send").disabled = true;
   try {
-    const { run_id } = await api("start", { provider: saved.provider, model: model.value, effort: effort.value, prompt: prompt.value, folder: folder.value, mode: mode() });
+    const { run_id } = await api("start", { provider: saved.provider, model: model.value, effort: effort.value, prompt: prompt.value, folder: folder.value, mode: mode(), ...(card() && { card: saved.card }) });
     prompt.value = ""; show(run_id); await tick();
   } catch (err) { error(err.message); }
   $("a-send").disabled = false; save();
@@ -117,13 +170,13 @@ const drawRuns = () => {
   const box = $("a-runs"), top = box.scrollTop; box.replaceChildren();
   runs.forEach((r) => {
     const b = el("button", "run " + state(r)); b.type = "button"; b.setAttribute("aria-pressed", r.run_id === shown);
-    b.append(el("i"), el("b", "", r.title || r.model || "tapşırıq"), el("small", "", `${r.provider || ""}, ${when(r.started)}, ${STATUS[state(r)] || r.status}`));
+    b.append(el("i"), el("b", "", r.title || r.model || "tapşırıq"), el("small", "", `${r.card || r.provider || ""}, ${when(r.started)}, ${STATUS[state(r)] || r.status}`));
     b.onclick = () => show(r.run_id); box.append(b);
   });
   box.scrollTop = top;
   const r = runs.find((x) => x.run_id === shown), head = $("a-head");
   head.hidden = !r; if (!r) return;
-  $("a-title").textContent = `${r.model}${r.effort ? ", " + r.effort : ""} · ${r.folder || ""}`; $("a-stop").hidden = r.status !== "running";
+  $("a-title").textContent = `${r.model}${r.effort ? ", " + r.effort : ""} · ${r.folder || ""}`; $("a-stop").hidden = r.status !== "running" && r.status !== "queued"; $("a-stop").textContent = r.status === "queued" ? "Növbədən çıxar" : "Dayandır";
 };
 /* ---------- the agent asks, the person decides ---------- */
 const CHANGE = { created: "yeni fayl", edited: "dəyişib", deleted: "silinib" };
@@ -201,6 +254,7 @@ const tick = async () => {
   clearTimeout(timer);
   try {
     runs = (await api("runs")).runs;
+    const begun = runs.find((x) => x.was && x.was === shown); if (begun) { shown = begun.run_id; log = []; out.replaceChildren(); save(); } // its turn has come
     const r = runs.find((x) => x.run_id === shown);
     if (r && !r.old && !panel.hidden) {
       const after = log.length ? log[log.length - 1].seq : 0, fresh = (await api(`events?run=${encodeURIComponent(shown)}&after=${after}`)).events;
@@ -220,7 +274,7 @@ const tick = async () => {
   document.title = asking ? "Təsdiq gözləyir · AETHER" : "AETHER"; // seen on the taskbar
   window.aetherWorking?.(asking ? "asking" : busy ? "thinking" : "");
   clearTimeout(timer); // two calls can overlap; only one of them keeps the loop going
-  if (busy) timer = setTimeout(tick, 700);
+  if (busy || runs.some((r) => r.status === "queued")) timer = setTimeout(tick, 700);
 };
 const wake = () => { clearTimeout(timer); timer = setTimeout(tick, 0); };
 
@@ -240,7 +294,8 @@ const entry = (r) => {
   row("Nəticə", (STATUS[r.status] || r.status) + (r.ended ? `, ${lasted(r.ended - r.started)}` : ""));
   row("Etdiyi", r.tools && (Object.entries(r.tools).map(([name, n]) => `${n} ${TOOLS[name] || name}`).join(", ") || "alət işlətməyib"));
   row("Token", r.tokens ? parts(r.tokens) : r.status === "running" ? "" : "məlum deyil");
-  if (r.mode === "write") row("Rejim", "yazma, ayrıca nüsxədə");
+  row("Agent", r.card);
+  if (r.mode === "write" || r.mode === "work") row("Rejim", r.mode === "work" ? "sərbəst iş" : "yazma, ayrıca nüsxədə");
   (r.decisions || []).forEach((d) => row(d.allowed ? "İcazə" : "Rədd", `${d.action === "apply" ? "faylları dəyişmək" : d.action === "command" ? "əmr" : "fayl"}: ${d.what || "?"}`));
   row("Model", r.model + (r.effort ? `, ${r.effort}` : "")); row("Qovluq", r.folder);
   // The answer itself is only in memory, so it can be opened until AETHER is closed.
@@ -323,8 +378,8 @@ const open = async (cmd) => {
   if (cmd?.src) saved.src = cmd.src;
   tab(cmd?.do === "journal" ? "journal" : "task");
   await load();
-  if (near && info?.folders.some((x) => x.path === near)) folder.value = near;
-  if (cmd?.do === "task") { if (info?.providers.some((p) => p.id === cmd.provider)) { if (saved.provider !== cmd.provider) saved.model = saved.effort = ""; choose(cmd.provider); } prompt.value = cmd.text; }
+  if (near && !card() && form.dataset.view !== "edit" && info?.folders.some((x) => x.path === near)) { folder.value = near; fillMode(); }
+  if (cmd?.do === "task") { pick(""); if (info?.providers.some((p) => p.id === cmd.provider)) { if (saved.provider !== cmd.provider) saved.model = saved.effort = ""; choose(cmd.provider); } prompt.value = cmd.text; }
   save(); wake();
   if (cmd?.do === "task") prompt.focus();
 };

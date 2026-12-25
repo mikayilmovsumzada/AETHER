@@ -3,21 +3,24 @@
 The agents themselves live in `agents/` (Codex's part); this file only calls its interface (docs/INTERFACE.md).
 """
 import json
+import os
 import re
 import subprocess
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import build
+from cards import FIELDS, Cards
 
 SECRET = re.compile(
     r"(?i)(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|eyJ)[\w.-]{8,}"
     r"|(?<![a-z])(?:password|passwd|secret|token|api[_ -]?key|şifrə|parol)\s*[:=]\s*\S+"
 )
 LISTED = 200  # runs shown in the journal at once; the sums cover all of them
-MODES = ("read", "write")  # write: in a copy of its own, and every step out of it waits for the person
+MODES = ("read", "write", "work")  # write: in a copy of its own, every step out of it waits for the person; work: in the folder itself
 
 
 class Refused(Exception):
@@ -48,14 +51,36 @@ def about(event, files):
     return ", ".join(names[:20]) + (f" və daha {len(names) - 20} fayl" if len(names) > 20 else "")
 
 
-def uncommitted():
+def uncommitted(folder):
     """How many changes an agent's copy will not have, because it starts from the last commit. None: no Git here."""
     try:
-        done = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"], cwd=build.ROOT, timeout=10,
+        done = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"], cwd=folder, timeout=10,
                               capture_output=True, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return None
     return None if done.returncode else done.stdout.count(b"\0")
+
+
+def closed(parts):
+    from files.service import _closed  # the one list of names that stay closed: keys, .env, databases, BurPro
+    return _closed(parts)
+
+
+def holds_closed(folder):
+    """Whether something in the folder is closed. Packages and Git's own files are not looked into."""
+    folder = Path(folder)
+    above = folder.relative_to(build.ROOT).parts
+    for base, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git")]
+        parts = [*above, *Path(base).relative_to(folder).parts]
+        if any(closed([*parts, name]) for name in (*dirs, *names)):
+            return True
+    return False
+
+
+def overlap(a, b):
+    """Two folders of the list share files when they are the same or one of them is the whole map."""
+    return a == b or not a or not b
 
 
 def tokens(usage):
@@ -88,6 +113,10 @@ class Agents:
         self.notes = {}  # run_id -> {"title", "folder", "mode"}: what the agents package does not keep
         self.waiting = {}  # run_id -> approvals nobody has answered yet
         self.decided = {}  # approval_id -> True or False
+        self.cards = Cards(self.journal.with_name("agents.json"))
+        self.line = threading.RLock()  # guards the two below
+        self.working = {}  # run or job id -> folder an agent is changing right now
+        self.queue = []  # jobs that wait for their folder, the oldest first
         self.module, self.broken = module, ""
         if module is None:
             try:
@@ -115,23 +144,55 @@ class Agents:
     def folders(self):
         """The mapped folder and the folders directly in it. Nothing else can be picked."""
         found = [{"path": "", "name": f"{build.ROOT.name} (hamısı)"}]
+        whole = uncommitted(build.ROOT)
         for p in sorted(build.ROOT.iterdir(), key=lambda p: p.name.lower()):
             try:
-                ok = p.is_dir() and not p.name.startswith(".") and not build.skip(p.name) and p != build.DATA \
+                ok = p.is_dir() and not p.name.startswith(".") and not build.skip(p.name) and p != build.DATA and not closed([p.name]) \
                     and p.resolve().is_relative_to(build.ROOT)  # a link may lead out
             except OSError:
                 continue
             if ok:
                 found.append({"path": p.name, "name": p.name})
+        for f in found:
+            here = build.ROOT / f["path"]
+            f["uncommitted"] = whole if whole is not None or not (here / ".git").exists() else uncommitted(here)
+            f["closed"] = holds_closed(here)
         return found
 
     def info(self):
-        out = {"providers": [], "folders": self.folders(), "uncommitted": uncommitted(), "error": ""}
+        out = {"providers": [], "folders": self.folders(), "cards": self.cards.all(), "error": ""}
         try:
             out["providers"] = self.call("providers")
         except Refused as e:
             out["error"] = e.message
         return out
+
+    # ---------- the person's own agents ----------
+    def card(self, body):
+        """Saves a card, or removes one ({"id", "remove": true}). It starts nothing."""
+        if body.get("remove") is True:
+            if not self.cards.remove(body.get("id")):
+                raise Refused("unknown_card", "Belə agent yoxdur.")
+            return {"cards": self.cards.all()}
+        card = {k: body.get(k) for k in FIELDS}
+        if not all(isinstance(v, str) for v in card.values()) or not isinstance(body.get("id", ""), str):
+            raise Refused("bad_request", "Sorğu natamamdır.")
+        card["name"], card["note"] = " ".join(card["name"].split()), card["note"].strip()
+        if not card["name"]:
+            raise Refused("no_name", "Agentə ad verin.")
+        long = next((k for k, most in FIELDS.items() if len(card[k]) > most), None)
+        if long:
+            raise Refused("too_long", f"Təlimat {FIELDS['note']} simvoldan uzun ola bilməz." if long == "note" else "Ad çox uzundur.")
+        if card["mode"] not in MODES:
+            raise Refused("unsupported_mode", "Belə rejim yoxdur.")
+        if SECRET.search(card["note"]):
+            raise Refused("secret", "Təlimata açar və ya parol yazmayın.")
+        if card["folder"] not in {f["path"] for f in self.folders()}:
+            raise Refused("invalid_cwd", "Bu qovluqda agent işə salınmır.")
+        saved = self.cards.save({"id": body.get("id", ""), **card})
+        if saved is None:
+            raise Refused("unknown_card", "Agent saxlanmadı: silinib və ya siyahı doludur.")
+        return {"cards": self.cards.all(), "id": saved["id"]}
 
     # ---------- runs ----------
     def start(self, body):
@@ -145,15 +206,79 @@ class Agents:
             raise Refused("unsupported_mode", "Belə rejim yoxdur.")
         if text["folder"] not in {f["path"] for f in self.folders()}:
             raise Refused("invalid_cwd", "Bu qovluqda agent işə salınmır.")
-        run_id = self.call("start", text["provider"], text["model"], text["effort"], text["prompt"],
-                           str(build.ROOT / text["folder"]), mode=mode)
-        note = {"title": title(text["prompt"]), "folder": text["folder"] or build.ROOT.name, "mode": mode}
-        self.notes[run_id] = note
-        self.write("start", run_id, provider=text["provider"], model=text["model"], effort=text["effort"], **note)
+        card = self.cards.get(body["card"]) if body.get("card") else None
+        if body.get("card") and card is None:
+            raise Refused("unknown_card", "Bu agent silinib. Yenidən seçin.")
+        self.guard(text["provider"], text["folder"])
+        job = {**text, "id": "job-" + uuid4().hex, "mode": mode, "card": card["name"] if card else "", "asked": time.time(), "error": ""}
+        if card and card["note"]:
+            job["prompt"] = f"Daimi təlimat:\n{card['note']}\n\nTapşırıq:\n{text['prompt']}"
+        job["title"] = title(text["prompt"])
+        if mode == "work":  # two agents must not change the same files at once
+            with self.line:
+                waiting = [j["folder"] for j in self.queue if not j["error"]]
+                if any(overlap(job["folder"], f) for f in (*self.working.values(), *waiting)):
+                    self.queue.append(job)
+                    return {"run_id": job["id"]}
+                self.working[job["id"]] = job["folder"]
+        return {"run_id": self.launch(job)}
+
+    def guard(self, provider, folder):
+        """Until an agent is known to keep out of closed files, it does not start where there are any."""
+        kept = any(p.get("id") == provider and p.get("closes") is True for p in self.call("providers"))
+        if not kept and holds_closed(build.ROOT / folder):
+            raise Refused("closed_files", "Bu qovluqda açar və ya .env faylı var. Agentlər onlardan hələ qorunmadığı üçün burada işə salınmır.")
+
+    def launch(self, job):
+        try:
+            run_id = self.call("start", job["provider"], job["model"], job["effort"], job["prompt"],
+                               str(build.ROOT / job["folder"]), mode=job["mode"])
+        except BaseException:
+            self.free(job["id"])
+            raise
+        with self.line:
+            if job["id"] in self.working:
+                self.working[run_id] = self.working.pop(job["id"])
+        note = {"title": job["title"], "folder": job["folder"] or build.ROOT.name, "mode": job["mode"], "card": job["card"]}
+        self.notes[run_id] = {**note, "was": job["id"]}
+        self.write("start", run_id, provider=job["provider"], model=job["model"], effort=job["effort"], **note)
         threading.Thread(target=self.follow, args=(run_id,), daemon=True).start()
-        return {"run_id": run_id}
+        return run_id
+
+    def free(self, key):
+        """A folder is no longer being changed: the next jobs in line may start."""
+        with self.line:
+            self.working.pop(key, None)
+        while True:
+            with self.line:
+                ahead, job = [*self.working.values()], None
+                for j in self.queue:
+                    if j["error"]:
+                        continue
+                    if not any(overlap(j["folder"], f) for f in ahead):
+                        job = j
+                        break
+                    ahead.append(j["folder"])  # whoever came first goes first
+                if job is None:
+                    return
+                self.queue.remove(job)
+                self.working[job["id"]] = job["folder"]
+            try:
+                self.guard(job["provider"], job["folder"])  # a file may have come since it was asked
+                self.launch(job)
+            except Refused as e:
+                with self.line:
+                    self.working.pop(job["id"], None)
+                    self.queue.append({**job, "error": e.message})
 
     def follow(self, run_id):
+        try:
+            self.watch(run_id)
+        finally:
+            if run_id in self.working:
+                self.free(run_id)
+
+    def watch(self, run_id):
         """Waits for the end of a run so that the journal gets it even when no page is looking."""
         seen, tools = 0, {}
         while True:
@@ -176,6 +301,11 @@ class Agents:
             time.sleep(0.4)
 
     def events(self, run_id, after):
+        with self.line:
+            job = next((j for j in self.queue if j["id"] == run_id), None)
+        if job:  # it has not started, so there is nothing to tell but a failed start
+            told = [{"type": "error", "message": job["error"]}, {"type": "finished", "status": "failed", "usage": None}] if job["error"] else []
+            return {"events": [{"seq": n, **e} for n, e in enumerate(told, 1) if n > after]}
         found = self.call("events", run_id, after=after)
         for event in found:
             if event["type"] == "approval":
@@ -202,11 +332,20 @@ class Agents:
         return {}
 
     def stop(self, run_id):
+        with self.line:
+            job = next((j for j in self.queue if j["id"] == run_id), None)
+            if job:
+                self.queue.remove(job)
+        if job:
+            self.free(run_id)  # someone behind it may be able to go now
+            return {}
         self.call("stop", run_id)
         self.write("stop", run_id)
         return {}
 
     def stop_all(self):
+        with self.line:
+            self.queue.clear()
         if self.module is not None:
             for run in self.module.runs():
                 if run["finished"] is None:
@@ -221,6 +360,9 @@ class Agents:
         if self.module is not None:
             live = [{**run, **self.notes.get(run["run_id"], {}), "old": False,
                      "waiting": len(self.waiting.get(run["run_id"], ()))} for run in self.call("runs")]
+        with self.line:
+            queued = [{**{k: j[k] for k in ("provider", "model", "effort", "title", "folder", "mode", "card")}, "run_id": j["id"], "waiting": 0,
+                       "started": j["asked"], "status": "failed" if j["error"] else "queued", "old": False} for j in self.queue]
         have = {run["run_id"] for run in live}
         past = {}
         for line in self.read():
@@ -229,10 +371,10 @@ class Agents:
                 continue
             if line.get("event") == "start":
                 past[run_id] = {"run_id": run_id, "started": line.get("ts"), "status": "unknown", "old": True,
-                                **{k: line.get(k) for k in ("provider", "model", "effort", "title", "folder")}}
+                                **{k: line.get(k) for k in ("provider", "model", "effort", "title", "folder", "card")}}
             elif line.get("event") == "finish" and run_id in past:
                 past[run_id]["status"] = line.get("status")
-        return {"runs": live + list(past.values())[::-1][:30]}
+        return {"runs": queued[::-1] + live + list(past.values())[::-1][:30]}
 
     def past(self, days):
         """What agents did today, in the last days, or ever (0): every run with its cost, and sums for each model.
@@ -256,7 +398,7 @@ class Agents:
             if line.get("event") == "start" and ts >= since:
                 found[run_id] = {"run_id": run_id, "started": ts, "ended": None, "tokens": None, "tools": None, "decisions": [],
                                  "status": "running" if run_id in going else "unknown",
-                                 **{k: line.get(k) for k in ("provider", "model", "effort", "title", "folder", "mode")}}
+                                 **{k: line.get(k) for k in ("provider", "model", "effort", "title", "folder", "mode", "card")}}
             elif line.get("event") in ("allow", "decline") and run_id in found:
                 found[run_id]["decisions"].append({"allowed": line["event"] == "allow", "action": line.get("action"), "what": line.get("what")})
             elif line.get("event") == "finish" and run_id in found:

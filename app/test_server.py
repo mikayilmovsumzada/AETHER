@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from app import server
 
@@ -167,6 +168,109 @@ class ServerTest(unittest.TestCase):
         events = json.loads(self.get("/api/events?run=run-1&after=1", self.cookie)[2])["events"]
         self.assertEqual([e["type"] for e in events], ["finished"])
 
+
+
+class CardsTest(unittest.TestCase):
+    """The person's own agents, the guard on closed files and the line of jobs for one folder."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name, "root").resolve()
+        for name in ("video", "ctf", "BurPro", "keys/deep"):
+            (self.root / name).mkdir(parents=True)
+        (self.root / "keys" / "deep" / ".env.local").write_text("X=1", encoding="utf-8")
+        for patch in (mock.patch.object(server.build, "ROOT", self.root),):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.live, self.started, self.closes, self.broken = {}, [], False, False
+        fake = mock.Mock(start=self.begin, runs=lambda: [], stop=lambda run_id: self.live.__setitem__(run_id, True),
+                         events=lambda run_id, after=0: [{"seq": 1, "type": "finished", "status": "ok"}] if self.live[run_id] and not after else [],
+                         providers=lambda: [{"id": "claude", "closes": self.closes, "models": []}])
+        self.path = Path(folder.name, "data", "journal.jsonl")
+        self.agents = server.agentapi.Agents(self.path, fake)
+        self.addCleanup(lambda: self.live.update(dict.fromkeys(self.live, True)))
+
+    def begin(self, provider, model, effort, prompt, cwd, mode="read"):
+        if self.broken:
+            raise RuntimeError("x")
+        run_id = f"run-{len(self.live)}"
+        self.live[run_id] = False
+        self.started.append((Path(cwd).name, prompt, mode))
+        return run_id
+
+    def job(self, **change):
+        return {"provider": "claude", "model": "m", "effort": "low", "prompt": "iş", "folder": "video", "mode": "work", **change}
+
+    def until(self, check):
+        for _ in range(100):
+            if check():
+                return
+            time.sleep(0.05)
+        self.fail("gözlənilən olmadı")
+
+    def test_a_card_is_kept_changed_and_removed(self):
+        card = {"name": "  Video  ", "provider": "claude", "model": "m", "effort": "", "folder": "video", "mode": "work", "note": "qısa yaz"}
+        saved = self.agents.card(card)
+        self.assertEqual(saved["cards"][0]["name"], "Video")
+        self.agents.card({**card, "id": saved["id"], "name": "Reel"})
+        again = server.agentapi.Agents(self.path, mock.Mock(providers=lambda: []))
+        self.assertEqual([c["name"] for c in again.info()["cards"]], ["Reel"])
+        for wrong in ({"name": " "}, {"folder": "BurPro"}, {"folder": ".."}, {"mode": "full"}, {"note": "token = abc123456789"}, {"note": "a" * 4001},
+                      {"name": None}, {"id": "missing"}, {"id": 5}):
+            with self.assertRaises(server.agentapi.Refused, msg=wrong):
+                self.agents.card({**card, **wrong})
+        self.agents.start(self.job(card=saved["id"], prompt="yeni reel"))
+        self.assertIn("qısa yaz", self.started[-1][1])
+        self.assertIn("yeni reel", self.started[-1][1])
+        written = self.path.read_text(encoding="utf-8")
+        self.assertIn('"card": "Reel"', written)
+        self.assertNotIn("qısa yaz", written)
+        self.assertEqual(self.agents.card({"id": saved["id"], "remove": True})["cards"], [])
+        with self.assertRaises(server.agentapi.Refused):
+            self.agents.start(self.job(card=saved["id"]))
+
+    def test_folders_with_closed_files_wait_for_agents_that_keep_out(self):
+        self.assertNotIn("BurPro", [f["path"] for f in self.agents.folders()])
+        for folder in ("keys", ""):
+            for mode in ("read", "work"):
+                with self.assertRaises(server.agentapi.Refused) as raised:
+                    self.agents.start(self.job(folder=folder, mode=mode))
+                self.assertEqual(raised.exception.code, "closed_files")
+        self.assertEqual(self.started, [])
+        self.closes = True
+        self.agents.start(self.job(folder="keys"))
+        self.assertEqual(self.started[-1][0], "keys")
+
+    def test_one_working_agent_in_a_folder_the_rest_in_line(self):
+        first = self.agents.start(self.job())["run_id"]
+        second = self.agents.start(self.job(prompt="iki"))["run_id"]
+        self.closes = True
+        whole = self.agents.start(self.job(prompt="hamısı", folder=""))["run_id"]
+        self.agents.start(self.job(prompt="ctf", folder="ctf"))  # behind the job for the whole folder
+        self.agents.start(self.job(prompt="oxu", mode="read"))  # reading does not wait
+        self.assertEqual([s[1] for s in self.started], ["iş", "oxu"])
+        self.assertEqual([r["status"] for r in self.agents.runs()["runs"]][:3], ["queued"] * 3)
+        self.assertEqual(self.agents.events(second, 0), {"events": []})
+        self.agents.stop(whole)  # taken out of the line: the one behind it goes
+        self.assertEqual(self.started[-1][1], "ctf")
+        self.live[first] = True
+        self.until(lambda: self.started[-1][1] == "iki")
+        self.assertIn(second, [n["was"] for n in self.agents.notes.values()])
+        self.assertEqual(self.agents.queue, [])
+
+    def test_a_job_that_cannot_start_does_not_hold_the_line(self):
+        first = self.agents.start(self.job())["run_id"]
+        second = self.agents.start(self.job(prompt="iki"))["run_id"]
+        self.broken = True
+        self.live[first] = True
+        self.until(lambda: self.agents.events(second, 0)["events"])
+        self.assertEqual([e["type"] for e in self.agents.events(second, 0)["events"]], ["error", "finished"])
+        with self.assertRaises(server.agentapi.Refused):
+            self.agents.start(self.job())
+        self.broken = False
+        self.agents.start(self.job(prompt="üç"))
+        self.assertEqual(self.started[-1][1], "üç")
 
 
 class JournalTest(unittest.TestCase):

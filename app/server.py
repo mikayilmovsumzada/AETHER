@@ -172,6 +172,8 @@ class Handler(endir.Handler):
         path = urlsplit(self.path).path
         if path == "/api/start":
             return self.answer(lambda: self.server.agents.start(body))
+        if path == "/api/card":
+            return self.answer(lambda: self.server.agents.card(body))
         if path == "/api/approve":
             return self.answer(lambda: self.server.agents.approve(body))
         if path == "/api/propose":
