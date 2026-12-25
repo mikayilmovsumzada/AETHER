@@ -103,6 +103,26 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(headers["Content-Type"].startswith("text/plain"))
         self.assertIn("sandbox", headers["Content-Security-Policy"])
 
+    def test_new_code_is_noticed_and_a_restart_waits_for_agents(self):
+        fresh = lambda: json.loads(self.get("/api/fresh", self.cookie)[2])
+        self.assertFalse(fresh()["old"])
+        path = str(Path(server.__file__))
+        with mock.patch.dict(self.server.code, {path: 1}):
+            self.assertTrue(fresh()["old"])
+        with mock.patch.dict(server.os.environ), mock.patch.object(self.server, "shutdown") as shutdown:
+            server.os.environ.pop("AETHER_KEEPER", None)
+            self.assertEqual(self.post("/api/restart", {}, self.cookie)[0], 400)  # nobody would start it again
+            server.os.environ["AETHER_KEEPER"] = "1"
+            self.assertEqual(self.post("/api/restart", {}, None)[0], 403)
+            with mock.patch.dict(self.server.agents.working, {"x": "docs"}):
+                self.assertEqual(json.loads(self.post("/api/restart", {}, self.cookie)[1])["code"], "busy")
+            shutdown.assert_not_called()
+            self.assertFalse(self.server.again)
+            self.assertEqual(self.post("/api/restart", {}, self.cookie)[0], 200)
+            time.sleep(0.6)
+            shutdown.assert_called_once()
+            self.server.again = False
+
     def test_a_filtered_folder_is_zipped_filtered(self):
         def names(query):
             body = self.get("/z/docs" + query, self.cookie)[2]

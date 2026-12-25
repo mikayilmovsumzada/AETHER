@@ -16,6 +16,8 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `master.py` + `web/root.js` — əsas qovluq (`GET /api/roots`, `POST /api/root`). Seçim `cortex/root.txt`-yə yazılır, server yenidən açılmır. Səhifə yalnız
   əvvəl açılmış qovluğu (`data/folders.json`) adla seçə bilər, yenisi Windows-un öz pəncərəsindən gəlir. Agent işləyəndə və ya növbədə iş olanda keçid olmur.
   Hər əsas qovluğun öz agentləri var (kartda `root`). Test: `app.test_master`.
+- Yenidən başlatma: `server.py` kiçik gözətçi (`keep`) və onun açdığı serverdən ibarətdir. Yüklənmiş Python faylı dəyişəndə (`GET /api/fresh`) səhifə
+  «Yenidən başlat» göstərir, `POST /api/restart` serveri eyni açarla yenidən açır. Agent işləyəndə olmur.
 - `rest.py` — xəritənin buraxdığı qovluqlar (`GET /api/rest`, `?path=`): fayl siyahısında «xəritədə yoxdur» sətirləri, hər dəfə bir səviyyə oxunur.
   Keçidlər göstərilmir, bağlı adlar (`.env`, `.git`, açarlar, bazalar) yalnız adla görünür. Test: `app.test_rest`.
 - Uzantı filtri: `extFilter` (`cortex/src/app.js`), hər iki fayl siyahısı istifadə edir. Seçim qovluğa bağlıdır, ZIP `?e=` ilə süzülür.

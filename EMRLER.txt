@@ -22,6 +22,10 @@ FAYLLARI UZANTIYA GÖRƏ SEÇMƏK
   Qovluğun fayl siyahısında «Filtr» basın, istədiyiniz qədər uzantı seçin. «Təmizlə» hamısını qaytarır.
   Filtr yalnız seçdiyiniz qovluqda qalır. ZIP də yalnız seçilən uzantıları endirir.
 
+AETHER YENİLƏNƏNDƏ
+  Yuxarıda «AETHER yenilənib» yazısı çıxır: «Yenidən başlat» basın.
+  Tam bağlamaq üçün AETHER adlı qara pəncərəni bağlayın. Yalnız app pəncərəsini bağlasanız, proqram arxada işləməyə davam edir.
+
 APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
   tap <ad>      faylı axtarır
   aç <ad>       layihəni və ya faylı açır

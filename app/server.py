@@ -14,6 +14,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
@@ -49,6 +50,22 @@ PAGE_POLICY = (
     "img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 FILE_POLICY = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"
+
+
+AGAIN = 75  # the exit code that asks for a new start with the new code
+
+
+def code():
+    """Dates of AETHER's own Python files that this process has loaded."""
+    home, found = str(build.HERE.parent), {}
+    for module in list(sys.modules.values()):
+        path = getattr(module, "__file__", None)
+        if path and path.startswith(home):
+            try:
+                found[path] = os.stat(path).st_mtime_ns
+            except OSError:
+                found[path] = 0
+    return found
 
 
 class Map:
@@ -188,6 +205,8 @@ class Handler(endir.Handler):
             return self.answer(lambda: self.server.agents.approve(body))
         if path == "/api/root":
             return self.answer(lambda: self.server.master.pick() if body.get("pick") is True else self.server.master.change(body.get("path")))
+        if path == "/api/restart":
+            return self.answer(self.server.restart)
         if path == "/api/undo":
             return self.answer(lambda: self.server.agents.undo(body.get("run_id"), do=True))
         if path == "/api/propose":
@@ -208,6 +227,8 @@ class Handler(endir.Handler):
             return self.answer(agents.runs)
         if what == "roots":
             return self.answer(self.server.master.info)
+        if what == "fresh":
+            return self.answer(self.server.fresh)
         if what == "rest":
             return self.answer(lambda: rest.look(query["path"][0]) if "path" in query else rest.tops())
         if what == "files":
@@ -275,8 +296,27 @@ class Handler(endir.Handler):
                 left -= len(part)
 
 
+class Server(endir.Server):
+    again = False
+
+    def fresh(self):
+        """Pages are read anew each time, Python code only at the start: says when the two have drifted apart."""
+        now = code()
+        for path, date in now.items():  # agents and files are loaded only when first needed
+            self.code.setdefault(path, date)
+        return {"old": any(now.get(path) != date for path, date in self.code.items()), "can": bool(os.environ.get("AETHER_KEEPER"))}
+
+    def restart(self):
+        if not os.environ.get("AETHER_KEEPER"):
+            raise agentapi.Refused("alone", "AETHER-i bağlayıb AETHER.bat ilə yenidən açın.")
+        with self.agents.still():  # refused while an agent works or waits
+            self.again = True
+        threading.Timer(0.3, self.shutdown).start()  # the answer goes out first
+        return {"ok": True}
+
+
 def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=None):
-    server = endir.Server((HOST, port), Handler)
+    server = Server((HOST, port), Handler)
     server.token = secrets.token_urlsafe(24)
     server.map = Map()
     server.agents = agentapi.Agents(journal or build.DATA / "journal.jsonl", agents)
@@ -284,6 +324,7 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.files = fileapi.Files(server.agents.write, files)
     server.nexus = nexus or services.Nexus()
     server.audit = audit or auditpulse.Audit()
+    server.code = code()
     return server
 
 
@@ -310,14 +351,20 @@ def main():
         build.ROOT = Path(a.root).resolve()
     if not build.ROOT.is_dir():
         sys.exit(f"Qovluq tapılmadı: {build.ROOT}")
-    try:
-        server = make(a.port)
-    except OSError:
-        sys.exit(f"{a.port} portu məşğuldur: AETHER artıq işləyir.")
+    token, again = os.environ.pop("AETHER_TOKEN", ""), os.environ.pop("AETHER_AGAIN", "")  # not for the agents started from here
+    for left in range(20 if again else 1, 0, -1):  # after a restart the port may need a moment
+        try:
+            server = make(a.port)
+            break
+        except OSError:
+            if left == 1:
+                sys.exit(f"{a.port} portu məşğuldur: AETHER artıq işləyir. Köhnəsini bağlamaq üçün onun qara pəncərəsini bağlayın.")
+            time.sleep(0.25)
+    server.token = token or server.token
     server.map.current()
     url = f"http://{HOST}:{server.server_port}/?t={server.token}"
     print(f"AETHER işləyir. Xəritədəki qovluq: {build.ROOT}\n{url}\nBağlamaq üçün bu pəncərəni bağlayın.", flush=True)
-    if not a.no_open:
+    if not a.no_open and not again:
         open_window(url)
     try:
         server.serve_forever()
@@ -325,7 +372,25 @@ def main():
         pass
     finally:
         server.agents.stop_all()
+    if server.again:
+        sys.exit(AGAIN)
+
+
+def keep():
+    """Starts AETHER as a child, and starts it again under the same key when it asks for that."""
+    env = {**os.environ, "AETHER_KEEPER": "1", "AETHER_TOKEN": secrets.token_urlsafe(24)}
+    while True:
+        child = subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__), *sys.argv[1:]], env=env)
+        while True:
+            try:
+                done = child.wait()
+                break
+            except KeyboardInterrupt:  # Ctrl+C reaches the child too: it closes by itself
+                continue
+        if done != AGAIN:
+            sys.exit(done)
+        env["AETHER_AGAIN"] = "1"
 
 
 if __name__ == "__main__":
-    main()
+    main() if os.environ.get("AETHER_KEEPER") else keep()
