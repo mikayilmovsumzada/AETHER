@@ -6,13 +6,14 @@ import os
 import re
 import stat
 import sys
+from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
 from threading import Lock
 from uuid import uuid4
 
 from agents.errors import AetherError
-from agents.read_cli import _CREDENTIAL, _PRIVATE_KEY, _TOKEN
+from agents.read_cli import _CREDENTIAL, _PRIVATE_KEY, _TOKEN, redact
 from . import service
 from .transfer import transfer, verify_bytes
 
@@ -90,27 +91,42 @@ def _parse(item):
 
 
 def _secrets(text):
-    """Everything that looks like a key or password, with the line where it starts."""
+    """Keep every occurrence, including significant trailing whitespace."""
+    for pattern in (_PRIVATE_KEY, _CREDENTIAL, _TOKEN):
+        for match in pattern.finditer(text):
+            yield match.group(), match.start()
+
+
+def _previous_text(root_id, source):
+    if not source or source[0] != "file":
+        return ""
+    origin = source[1]
+    if isinstance(origin, _Op):
+        return origin.text
+    try:
+        return service.read(root_id, "/".join(origin), sys.maxsize)["text"]
+    except AetherError as exc:
+        if exc.code != "not_text":
+            raise
+        return ""
+
+
+def _refuse_new_secrets(text, previous):
+    """Each old match can justify one occurrence, in any order."""
     text = re.sub(r"\r\n?", "\n", text)
-    return {match.group().rstrip(): text.count("\n", 0, match.start()) + 1
-            for pattern in (_PRIVATE_KEY, _CREDENTIAL, _TOKEN) for match in pattern.finditer(text)}
-
-
-def _refuse_new_secrets(root_id, op, exists):
-    """What the file already holds may stay or go. Nothing secret may be added to it."""
-    found = _secrets(op.text)
-    if found and exists:
-        try:
-            old = service.read(root_id, "/".join(op.path), sys.maxsize)["text"]
-        except AetherError as exc:
-            if exc.code != "not_text":
-                raise
-            old = ""
-        for known in _secrets(old):
-            found.pop(known, None)
-    if found:
+    known = first = None
+    for value, offset in _secrets(text):
+        if known is None:  # Only read the original when there is something to compare.
+            old = re.sub(r"\r\n?", "\n", previous())
+            known = Counter(key for key, _ in _secrets(old))
+        if known[value]:
+            known[value] -= 1
+        elif first is None or offset < first:
+            first = offset
+    if first is not None:
+        line = text.count("\n", 0, first) + 1
         raise AetherError("new_secret", "Açara və ya parola oxşayan yeni mətn yazmaq olmaz "
-                                        f"(sətir {min(found.values())}). Faylda əvvəldən olanlar qala bilər.")
+                                        f"(sətir {line}). Faylda əvvəldən olanlar qala bilər.")
 
 
 def _stamp(info):
@@ -183,8 +199,8 @@ def _advance(state, op, warnings):
         if source:
             if source[0] != "file":
                 raise AetherError("not_file", "Qovluğun üzərinə mətn yazıla bilməz.")
-            warnings.append(f"Faylın məzmunu əvəz olunacaq — {'/'.join(op.path)}")
-        state[op.path] = ("file",)
+            warnings.append(f"Faylın məzmunu əvəz olunacaq — {redact('/'.join(op.path))}")
+        state[op.path] = ("file", op)
         return
     if (op.kind == "mkdir" or op.to) and target in state:
         raise AetherError("exists", "Hədəfdə bu adda fayl və ya qovluq var.")
@@ -194,7 +210,7 @@ def _advance(state, op, warnings):
     if not source:
         raise AetherError("not_found", "Mənbə tapılmadı.")
     if op.kind == "delete":
-        warnings.append(f"Zibil qovluğuna köçürüləcək — {'/'.join(op.path)}")
+        warnings.append(f"Zibil qovluğuna köçürüləcək — {redact('/'.join(op.path))}")
     if op.to[:len(op.path)] == op.path:
         raise AetherError("invalid_path", "Qovluq öz daxilinə köçürülə bilməz.")
     for path in list(state):
@@ -223,11 +239,12 @@ def propose(root_id, ops):
         before = _snapshot(root_id, operations)
         if not os.access(root, os.W_OK):
             raise AetherError("read_only", "Bu qovluğa yazmaq olmur.")
-        state = before.copy()
+        # Moves carry the original path or latest write along with the file.
+        state = {path: (stamp[0], path) for path, stamp in before.items()}
         warnings = []
         for op in operations:
-            if op.kind == "write":  # apply refuses the plan if the file changes after `before`
-                _refuse_new_secrets(root_id, op, before.get(op.path, ("",))[0] == "file")
+            if op.kind == "write":
+                _refuse_new_secrets(op.text, lambda: _previous_text(root_id, state.get(op.path)))
             _advance(state, op, warnings)
         plan_id = uuid4().hex
         _plans[plan_id] = root_id, root, selection, operations, before
@@ -249,7 +266,20 @@ def _formatted(text, original):
     endings = re.findall(r"\r\n?|\n", old_text)
     if endings:
         separators = iter(endings)
-        text = re.sub(r"\r\n?|\n", lambda _: next(separators, endings[-1]), text)
+        after_cr = -1
+
+        def separator(match):
+            nonlocal after_cr
+            ending = next(separators, endings[-1])
+            # Adjacent CR and LF from two separate lines must not collapse into one.
+            if match.start() == after_cr and ending == "\n":
+                ending = "\r\n"
+            after_cr = match.end() if ending == "\r" else -1
+            return ending
+
+        text = re.sub(r"\r\n?|\n", separator, text)
+    # Check the final text against the actual bytes, even if metadata did not change.
+    _refuse_new_secrets(text, lambda: old_text)
     prefix = codecs.BOM_UTF8 if original.startswith(codecs.BOM_UTF8) else b""
     return prefix + text.encode("utf-8")
 

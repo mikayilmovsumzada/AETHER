@@ -188,6 +188,119 @@ class OperationTests(unittest.TestCase):
         with self.assertRaises(AetherError):
             ask("token = x1", "binary.txt")
 
+    def _reject_secret(self, text, line, *, path="notes.txt", prior=()):
+        write = {"op": "write", "path": path, "text": text}
+        with self.assertRaises(AetherError) as raised:
+            propose("sample", [*prior, write])
+        self.assertEqual(raised.exception.code, "new_secret")
+        self.assertIn(f"(sətir {line})", raised.exception.message)
+        self.assertNotIn("fixture", raised.exception.message)
+
+    def test_count_every_occurrence_and_report_first_extra_line(self):
+        for value in ("password=fixture", "sk-fixture", "Bearer fixture",
+                      "-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----"):
+            with self.subTest(kind=value.split()[0]):
+                self.original.write_bytes(value.encode())
+                self._reject_secret(value + "\n" + value, value.count("\n") + 2)
+        self.original.write_bytes(b"sk-fixture")
+        self._reject_secret("sk-fixture sk-fixture", 1)
+        self._reject_secret("ok\rpassword=fixture\r\npassword=fixture", 2)
+
+    def test_credential_edits_and_incomplete_private_blocks(self):
+        old = "password=fixture"
+        self.original.write_bytes(old.encode())
+        for extra in ("2", " ", "\t", " token=fixture"):
+            with self.subTest(extra=extra):
+                self._reject_secret(old + extra, 1)
+        header = "-----BEGIN PRIVATE KEY-----"
+        self._reject_secret("ok\n" + header, 2)
+        self.original.write_bytes((header + "\nfixture").encode())
+        for body in ("fixture2", "fixture\n-----END PRIVATE KEY-----"):
+            self._reject_secret(header + "\n" + body, 1)
+
+    def test_writes_cannot_reuse_a_vacated_paths_secrets(self):
+        value = "token=fixture"
+        self.original.write_bytes(value.encode())
+        other = self.root / "other.txt"
+        other.write_bytes(b"plain")
+        move = {"op": "move", "path": "notes.txt", "to": "saved.txt"}
+        delete = {"op": "delete", "path": "notes.txt"}
+        for prior in ([move], [delete], [{"op": "write", "path": "notes.txt", "text": "plain"}],
+                      [move, {"op": "rename", "path": "other.txt", "name": "notes.txt"}]):
+            with self.subTest(prior=prior):
+                self._reject_secret(value, 1, prior=prior)
+        self._reject_secret(value, 1, path="other.txt")
+        self.assertFalse((self.root / "saved.txt").exists())
+        self.assertEqual(other.read_bytes(), b"plain")
+
+    def test_moved_file_keeps_only_its_own_remaining_occurrences(self):
+        self.original.write_bytes(b"token=fixture\ntoken=fixture\nplain")
+        ops = [{"op": "mkdir", "path": "new"},
+               {"op": "move", "path": "notes.txt", "to": "new/file.txt"},
+               {"op": "rename", "path": "new", "name": "folder"},
+               {"op": "write", "path": "folder/file.txt", "text": "edited\ntoken=fixture"}]
+        self._reject_secret("token=fixture\ntoken=fixture", 2, path="folder/file.txt", prior=ops)
+        plan = propose("sample", ops)
+        self.assertNotIn("fixture", str(plan["warnings"]))
+        result = apply(plan["plan_id"])
+        self.assertFalse(result["failed"])
+        self.assertEqual((self.root / "folder/file.txt").read_bytes(), b"edited\ntoken=fixture")
+
+    def test_warnings_do_not_repeat_a_token_in_a_filename(self):
+        path = self.root / "sk-fixture.txt"
+        path.write_bytes(b"plain")
+        plan = propose("sample", [{"op": "write", "path": path.name, "text": "edited"},
+                                  {"op": "delete", "path": path.name}])
+        self.assertEqual(len(plan["warnings"]), 2)
+        self.assertNotIn("fixture", str(plan["warnings"]))
+
+    def test_empty_binary_long_and_split_writes(self):
+        for old in (b"", b"token=fixture\xff", b"token=fixture\0"):
+            self.original.write_bytes(old)
+            self._reject_secret("token=fixture", 1)
+        first = {"op": "write", "path": "part.txt", "text": "sk-"}
+        self._reject_secret("sk-fixture", 1, path="part.txt", prior=[first])
+        plan = propose("sample", [first])
+        self.assertFalse(apply(plan["plan_id"])["failed"])
+        self._reject_secret("sk-fixture", 1, path="part.txt")
+        self.assertEqual((self.root / "part.txt").read_bytes(), b"sk-")
+        self._reject_secret("line\n" * 50000 + "token=fixture", 50001, path="new.txt")
+
+    def test_bom_reorder_and_removal_preserve_line_endings(self):
+        for sep in ("\r", "\r\n", "\n"):
+            with self.subTest(sep=sep):
+                old = "password=fixture\nplain\nBearer fixture"
+                self.original.write_bytes(old.replace("\n", sep).encode("utf-8-sig"))
+                self._reject_secret("ok" + sep + "password=fixture2", 2)
+                for new in ("Bearer fixture\npassword=fixture\nedited", "edited"):
+                    plan = propose("sample", [{"op": "write", "path": "notes.txt", "text": new}])
+                    self.assertNotIn("fixture", str(plan["warnings"]))
+                    self.assertFalse(apply(plan["plan_id"])["failed"])
+                    self.assertEqual(self.original.read_bytes(), new.replace("\n", sep).encode("utf-8-sig"))
+
+    def test_mixed_line_endings_do_not_change_a_reordered_private_block(self):
+        block = "-----BEGIN PRIVATE KEY-----\n\nfixture\n-----END PRIVATE KEY-----"
+        self.original.write_bytes(("intro\rtext\n" + block).encode())
+        plan = propose("sample", [{"op": "write", "path": "notes.txt", "text": block}])
+        self.assertFalse(apply(plan["plan_id"])["failed"])
+        self.assertEqual(read("sample", "notes.txt")["text"], block)
+
+    def test_removing_a_secret_after_review_even_with_matching_size_and_mtime(self):
+        self.original.write_bytes(b"token=fixture")
+        old = self.original.stat()
+        plan = propose("sample", [{"op": "write", "path": "notes.txt", "text": "token=fixture\nok"}])
+        replacement = b"x" * old.st_size
+        self.original.write_bytes(replacement)
+        os.utime(self.original, ns=(old.st_atime_ns, old.st_mtime_ns))
+        # Simulate a filesystem where the edit is indistinguishable by metadata alone.
+        stamp = operations._stamp
+        with patch.object(operations, "_stamp", lambda info: stamp(old if os.path.samestat(old, info) else info)):
+            result = apply(plan["plan_id"])
+        self.assertFalse(result["done"])
+        self.assertIn(result["failed"][0]["code"], ("stale_plan", "new_secret"))
+        self.assertNotIn("fixture", str(result))
+        self.assertEqual(self.original.read_bytes(), replacement)
+
     def test_a_file_changed_after_the_secret_check_is_not_overwritten(self):
         self.original.write_bytes(b"token = x1\n")
         plan = propose("sample", [{"op": "write", "path": "notes.txt", "text": "token = x1\nson\n"}])
