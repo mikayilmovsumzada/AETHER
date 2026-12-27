@@ -46,8 +46,12 @@ Rules:
   worktree. Reading and changing files inside `cwd` and local build, render and test commands run without asking. These always come as
   `approval` first: push, deploy, publishing or sending anything, deleting, installing, anything outside `cwd`, and every command that is not
   known to be harmless (ask by default, never a list of bad commands only). `file` events name what changed. `app/` lets only one `work`
-  run at a time into a folder or its parent. File tools refuse outside targets. Only exact local command forms
-  in `agents/direct.py` can run automatically. Project tests, build tools and plugins can execute project code,
+  run at a time into a folder or its parent. File tools refuse outside targets. Claude also rejects absolute,
+  drive-qualified and parent paths in `Glob.pattern` and `Grep.glob`. Alongside the exact project commands in
+  `agents/direct.py`, Claude can run the limited `ls` and `git status` forms in `agents/claude_work.py` automatically.
+  These use checked local paths and fixed commands bound to the selected folder. Automatic Git status requires
+  a standalone repository there and disables hooks, fsmonitor, submodules and optional index writes.
+  Project tests, build tools and plugins can execute project code,
   so use trusted projects only. File events report the net changes visible at the end of the run.
   Codex exposes only AETHER tools and uses workspace-write for commands, with network access off unless
   explicitly approved for a command. Claude uses a restricted stream-json session with manual permissions.
