@@ -45,6 +45,7 @@ SƏSLƏ DANIŞMAQ (cavabı bu kompüterdəki Etherion və ya Etherial oxuyur)
       Etherial 1.0 qadın, Babək və Banu Edge-dən) və robotik effekt. Sözlə də olur: «qadın səsinə keç», «robotik effekti söndür».
   Xarici sözlər ekranda öz yazılışında qalır, səs onları oxunuşu ilə deyir (Linux: «linuks»). Səhv deyilən sözü app\oxunus.txt
       siyahısına yazıb (söz = oxunuşu) F5 basın.
+  IDENTITY-nin özü haqqında bildikləri: app\identity.md (ingiliscə). Dəyişsəniz, növbəti mesajdan işləyir.
   Fayl dəyişən agentə tapşırıq səslə «hə» deməklə getmir, kartdakı düyməni basın.
   Mikrofonu açandan sonra ilk cümlə yarım dəqiqəyə qədər gecikə bilər (səs tanıma yüklənir), sonrakılar dərhal yazılır.
   Səsiniz kompüterdən çıxmır. Cavabın mətni yalnız Babək və ya Banu oxuyanda Microsoft-a gedir (internet lazımdır).

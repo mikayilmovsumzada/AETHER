@@ -373,6 +373,11 @@ class SoundsTest(unittest.TestCase):
         sounds = chat.Sounds({"windows": "vindous"})
         self.assertEqual(sounds.feed("Windows-da⟨vindovsda⟩ «Windows»⟨vindovs⟩ Rust⟨rast⟩ ")[1], "Windows-da «Windows» rast ")
 
+    def test_who_it_is_comes_first_and_may_be_missing(self):
+        self.assertTrue(chat.who().startswith("# IDENTITY"))
+        with mock.patch.object(chat, "IDENTITY", Path("yoxdur.md")):
+            self.assertEqual(chat.who(), "")
+
     def test_orders_are_cleared_of_sounds(self):
         reader = chat.Reader()
         reader.feed('@@ {"do":"find","what":"Linux⟨linuks⟩ karusel"}', end=True)

@@ -21,6 +21,7 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   `numerals.py` sözə çevirir. Proses səs lazım olanda açılır, 10 dəqiqə səssizlikdən sonra bağlanır və videokartı boşaldır. Test: `app.test_mouth`.
 - `speaker.py` — Edge ehtiyatı. WebView2-də Azərbaycan səsi yoxdur, ona görə görünməyən Edge `/speaker` səhifəsini açıb oxuyur və hər sözü xəbər verir (`/api/speaker`),
   dodaqlar ona görə tərpənir. 5 dəqiqə səssizlikdən sonra bağlanır. Test: `app.test_speaker`.
+- `identity.md` — IDENTITY kimdir: istifadəçinin öz mətni, söhbətin sistem təlimatının əvvəlinə düşür. Real imkanlar və qaydalar `chat.py`-dakı `GUIDE`-dadır, fərq olsa, o üstündür.
 - `oxunus.txt` — xarici sözlərin oxunuşu (istifadəçi də əlavə edir), səhifəyə `aetherSayings` kimi düşür, şəkilçini `voice.js` özü qoşur. Siyahıda olmayan sözün
   oxunuşunu model `⟨⟩` içində yazır, `chat.Sounds` onu mətndən ayırır: `text` ekrana, `say` səsə. Siyahı modeldən üstündür.
 - `agentapi.py` + `web/agents.js` — agent paneli (M2): agent, model, effort, qovluq seçimi, canlı cavab, dayandırma. Oxuma və yazma rejimi.
