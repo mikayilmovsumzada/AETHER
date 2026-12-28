@@ -12,7 +12,8 @@ from pathlib import Path
 from agentapi import SECRET, Refused
 
 NOTES, LONG, TALK = 100, 300, 24  # how many notes, characters of one, lines of the last conversation
-EMPTY = {"next": 1, "notes": [], "talk": [], "talked": 0, "own": True, "met": 0, "told": {}}
+LESSONS, ANSWER = 300, 900  # how many answers the person has taught, characters of one
+EMPTY = {"next": 1, "notes": [], "talk": [], "talked": 0, "own": True, "met": 0, "told": {}, "brain": "", "lessons": []}
 MONTHS = "yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr".split()
 
 
@@ -37,7 +38,9 @@ def sound(data):
                     if isinstance(n, dict) and type(n.get("id")) is int and isinstance(n.get("text"), str) and type(n.get("ts") or 0) in (int, float)
                     and type(n.get("when") or 0) in (int, float)][:NOTES]
     out["talk"] = [line for line in out["talk"] if isinstance(line, str)][-TALK:]
-    out["next"] = max([out["next"], *(n["id"] + 1 for n in out["notes"])])
+    out["lessons"] = [{"id": n["id"], "said": n["said"][:LONG], "answer": n["answer"][:ANSWER], "ts": n.get("ts") or 0} for n in out["lessons"]
+                      if isinstance(n, dict) and type(n.get("id")) is int and isinstance(n.get("said"), str) and isinstance(n.get("answer"), str) and type(n.get("ts") or 0) in (int, float)][:LESSONS]
+    out["next"] = max([out["next"], *(n["id"] + 1 for n in out["notes"] + out["lessons"])])
     return out
 
 
@@ -103,8 +106,37 @@ class Memory:
                 raise Refused("disk", "Qeyd diskə yazılmadı.")
             return note
 
-    def note(self, number):
-        return next((n for n in self.data["notes"] if n["id"] == number), None)
+    def note(self, number, kind="notes"):
+        return next((n for n in self.data[kind] if n["id"] == number), None)
+
+    def teach(self, said, answer):
+        """The person's own better answer to what they had said. Taught again, the new one takes its place."""
+        said, answer = " ".join(str(said).split())[:LONG], " ".join(str(answer).split())
+        if not said or not answer:
+            raise Refused("empty", "Cavab boşdur.")
+        if SECRET.search(said + "\n" + answer):
+            raise Refused("secret", "Parol və açar yadda saxlanmır.")
+        if len(answer) > ANSWER:
+            raise Refused("long", f"Cavab {ANSWER} simvoldan uzundur, qısaldın.")
+        with self.lock:
+            rest = [n for n in self.data["lessons"] if n["said"].lower() != said.lower()]
+            if len(rest) >= LESSONS:
+                raise Refused("full", "Öyrətdikləriniz çoxdur. Köhnələrdən birini silin.")
+            lesson = {"id": self.data["next"], "said": said, "answer": answer, "ts": time.time()}
+            self.data["next"] += 1
+            self.data["lessons"] = [*rest, lesson]
+            if not self.save():
+                raise Refused("disk", "Cavab diskə yazılmadı.")
+            return lesson
+
+    def unteach(self, number):
+        with self.lock:
+            lesson = self.note(number, "lessons")
+            if not lesson:
+                raise Refused("no_note", "Bu artıq silinib.")
+            self.data["lessons"].remove(lesson)
+            self.save()
+            return lesson
 
     def drop(self, number):
         with self.lock:
@@ -141,7 +173,8 @@ class Memory:
 
     def view(self):
         with self.lock:
-            return {"notes": [dict(n) for n in reversed(self.data["notes"])], "talk": len(self.data["talk"]), "talked": self.data["talked"], "own": self.data["own"]}
+            return {"notes": [dict(n) for n in reversed(self.data["notes"])], "talk": len(self.data["talk"]), "talked": self.data["talked"], "own": self.data["own"],
+                    "lessons": [dict(n) for n in reversed(self.data["lessons"])]}
 
     # ---------- the last conversation ----------
     def talk(self, said):

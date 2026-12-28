@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import build
+import local
 import memory
 import mouth
 import rest
@@ -25,6 +26,8 @@ LONG = 4000  # characters of one message
 ROUNDS = 6  # looks in a row for one message
 KEPT = 600  # events the page can still ask for
 RECALL = 16  # earlier lines told to a newly started model
+COMMON = set("bu bir ve ile da de ki ne nedir nece niye kim hansi harda hara men sen siz biz mene sene menim senin sizin cox az gun indi var yox ucun haqqinda olar amma".split())  # say little about the matter
+NEAR = 0.3  # how alike two sentences are when a lesson is remembered, from 0 to 1
 TEXT = 14000  # characters of one file
 QUIET = 90  # seconds without a word from the model
 MONTHS = "yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr".split()
@@ -151,6 +154,12 @@ class Brain:
     def __init__(self, folder):
         self.folder, self.process, self.system = Path(folder), None, None
         self.new = True  # it has not been told anything yet
+
+    def guide(self, tools):
+        return who() + GUIDE + "\n\n" + tools.signature()
+
+    def cut(self):
+        self.close()
 
     def alive(self, system):
         return self.process is not None and self.process.poll() is None and self.system == system
@@ -307,6 +316,9 @@ class Tools:
     def map(self):
         return self.server.map.current()
 
+    def names(self):
+        return [c["name"] for c in self.server.agents.mine()]
+
     def signature(self):
         """What the model is told about this computer. It changes with the folder, the projects and the agents."""
         groups = "\n".join(f"- {g['name']}" + (f" (qovluq: {g['dir']})" if g["dir"] else "") + f": {g['about']}" for g in self.map().groups)
@@ -323,6 +335,10 @@ class Tools:
         files = self.files()
         hits = [f for f in files if all(w in fold(f["p"] + " " + f.get("h", "")) for w in what)]
         some = ""
+        if not hits:  # "karuselini" is written "karusel" in a name
+            short = [w[:max(4, len(w) - 3)] for w in what]
+            hits = [f for f in files if all(w in fold(f["p"] + " " + f.get("h", "")) for w in short)]
+            what = short if hits else what
         if not hits and len(what) > 1:
             count = lambda f: sum(w in fold(f["p"] + " " + f.get("h", "")) for w in what)
             hits, some = [f for f in files if count(f) >= max(1, len(what) - 1)], "Bütün sözlər birlikdə tapılmadı, ən yaxınları:\n"
@@ -473,8 +489,8 @@ class Tools:
 
 class Chat:
     def __init__(self, tools, brain=None, store=None):
-        self.tools, self.brain = tools, brain or Brain(build.DATA / "chat")
-        self.memory = store or memory.Memory(build.DATA / "memory.json")
+        self.tools, self.memory = tools, store or memory.Memory(build.DATA / "memory.json")
+        self.brain = brain or self.make(self.memory.data["brain"])
         self.lock = threading.Lock()
         self.events, self.seq = [], 0
         self.turn = 0  # grows when a message comes or is stopped: an older one then falls silent
@@ -486,6 +502,50 @@ class Chat:
         self.task = None  # the one card that waits for the person
         self.gate = threading.Lock()  # one question to the model at a time
         self.before()
+
+    def make(self, name):
+        """The brain the person chose. Without a choice it is the one on this computer, where there is one. It is never changed silently."""
+        here = local.there()
+        name = name or (here[0] if here else "claude")
+        return local.Local(name) if name in local.MODELS else Brain(build.DATA / "chat")
+
+    def view(self):
+        """The «Yaddaş» window."""
+        brains = [{"id": k, "name": f"{local.MODELS[k][0]}, bu kompüterdə"} for k in local.there()] + [{"id": "claude", "name": "Claude, internetlə"}]
+        return {**self.memory.view(), "brain": getattr(self.brain, "model", "claude"), "brains": brains, "learns": self.learns()}
+
+    def learns(self):
+        return bool(getattr(self.brain, "learns", False))
+
+    def change(self, name):
+        """Another brain takes over, with the same memory and conversation."""
+        if name not in ("claude", *local.there()):
+            raise Refused("no_local", "Bu model kompüterdə tapılmadı.")
+        if self.busy or not self.gate.acquire(timeout=20):  # the present one may just be opening
+            raise Refused("busy", "Əvvəl cavabın bitməsini gözləyin.")
+        try:
+            self.brain.close()
+            self.brain = self.make(name)
+            self.memory.put(brain=name)
+        finally:
+            self.gate.release()
+
+    def system(self):
+        return self.brain.guide(self.tools)
+
+    def lessons(self, text):
+        """The person's own answers to what sounds like this message. The same matter in other words gives the right answer
+        (`local.Local` repeats it); what only looks alike ("VPN nədir", "Linux nədir") is an example of the manner."""
+        parts = lambda t: {w[k:k + 3] for w in words(t) for k in range(max(1, len(w) - 2))}
+        stems = lambda t: {w[:4] for w in words(t) if w not in COMMON} or {w[:4] for w in words(t)}
+        share = lambda a, b: len(a & b) / max(1, len(a | b))
+        near = []
+        for lesson in self.memory.data["lessons"]:
+            mine, other = stems(text), stems(lesson["said"])
+            same = other <= mine and share(mine, other) >= 0.5
+            near.append((same, share(parts(text), parts(lesson["said"])), lesson["id"], lesson))
+        return "\n".join(f"[dərs] «{n['said']}» yazılanda düzgün cavab: «{n['answer']}»" if same else f"[dərs] oxşar mesaj: «{n['said']}», ona öyrədilən cavab: «{n['answer']}»"
+                         for same, alike, _, n in sorted(near, key=lambda x: x[:3], reverse=True)[:3] if same or alike >= NEAR)
 
     def before(self):
         """The end of the last conversation, for a page that opens after a new start."""
@@ -515,7 +575,7 @@ class Chat:
         with self.lock:
             if here:
                 self.seen = time.time()
-            return {"events": [e for e in self.events if e["seq"] > after], "busy": self.busy, "task": self.task and self.task["id"], "last": self.seq}
+            return {"events": [e for e in self.events if e["seq"] > after], "busy": self.busy, "task": self.task and self.task["id"], "last": self.seq, "learns": self.learns()}
 
     # ---------- what the person does ----------
     def say(self, body):
@@ -540,7 +600,7 @@ class Chat:
         def go():
             if self.gate.acquire(blocking=False):
                 try:
-                    system = who() + GUIDE + "\n\n" + self.tools.signature()
+                    system = self.system()
                     if not self.brain.alive(system):
                         self.brain.open(system)
                 except Refused:
@@ -555,7 +615,7 @@ class Chat:
             was, self.busy = self.busy, False
             self.turn += 1
         if was:
-            self.brain.close()
+            self.brain.cut()
             self.tell("end", stopped=True)
         return {}
 
@@ -636,9 +696,11 @@ class Chat:
         elif task and (agrees(text) or declines(text)):
             self.settle(task, agrees(text))
         head = self.head(screen)
+        if self.learns():
+            head += [self.lessons(text)] if self.memory.data["lessons"] else []
         head.append(("İstifadəçi (səslə): " if spoken else "İstifadəçi: ") + text)
         self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
-        ask, whole = "\n\n".join(head), ""
+        ask, whole = "\n\n".join(h for h in head if h), ""
         for n in range(ROUNDS):
             reader, sounds, shown = Reader(), Sounds(sayings()), ""
             for piece in self.brain.ask(ask):
@@ -660,19 +722,25 @@ class Chat:
         self.keep(whole)
 
     def keep(self, whole):
+        if not whole.strip():
+            return
         self.said.append("Sən: " + " ".join(whole.split())[:900])
         del self.said[:-60]
         self.memory.talk(self.said)
 
     def head(self, screen=""):
         """Opens the model when it is not open, and gives what it has to know before the message itself."""
-        system, out = who() + GUIDE + "\n\n" + self.tools.signature(), []
+        system, out = self.system(), []
         if not self.brain.alive(system):
             self.brain.open(system)
-        if self.brain.new:
+        if self.learns():  # it holds little: the notes are told every time, the newest ones when they are many
+            notes = self.memory.lines()
+            out += ["[yaddaş]\n" + (notes if len(notes) < 3000 else notes[-3000:].partition("\n")[2])] if notes else []
+        elif self.brain.new:
             out.append("[yaddaş]\n" + (self.memory.lines() or "Hələ qeyd yoxdur."))
+        if self.brain.new:
             if self.said:
-                out.append("[vəziyyət] Söhbət davam edir. Bundan əvvəl deyilənlər:\n" + "\n".join(self.said[-RECALL:]))
+                out.append("[vəziyyət] Söhbət davam edir. Bundan əvvəl deyilənlər:\n" + "\n".join(self.said[-(RECALL // 2 if self.learns() else RECALL):]))
         notes, self.notes = self.notes, []
         now = [clock(time.time())]
         now += [f"ekranda: {screen}"] if screen else []
@@ -720,17 +788,26 @@ class Chat:
             self.notes.append(f"İstifadəçi bu qeydi yaddaşa qaytardı: {store.back(body['back'])['text']}")
         elif type(body.get("own")) is bool:
             store.put(own=body["own"])
+        elif isinstance(body.get("teach"), dict):
+            lesson = store.teach(body["teach"].get("said", ""), body["teach"].get("answer", ""))
+            if self.learns() and not self.busy:
+                self.brain.mend(lesson["said"], lesson["answer"])
+        elif type(body.get("unteach")) is int:
+            store.unteach(body["unteach"])
+        elif isinstance(body.get("brain"), str):
+            self.change(body["brain"])
+            self.warm()
         elif body.get("clear") == "talk":
             with self.lock:
                 if self.busy:
                     raise Refused("busy", "Əvvəl cavabın bitməsini gözləyin.")
                 self.said, self.events, self.notes = [], [], []
             store.put(talk=[], talked=0)
-            self.brain.close()
+            self.brain.cut()
             self.tell("wiped")
         else:
             raise Refused("bad_request", "Sorğu oxunmadı.")
-        return store.view()
+        return self.view()
 
     def show(self, turn, text, sound, before):
         if not before.strip():

@@ -70,6 +70,17 @@ const kept = (e) => {
   const b = el("button", "", e.gone ? "Qaytar" : "Sil"); b.type = "button"; p.append(b);
   b.onclick = async () => { b.disabled = true; try { await api("memory", e.gone ? { back: e.id } : { drop: e.id }); b.replaceWith(e.gone ? "Qaytarıldı." : "Silindi."); } catch (x) { b.replaceWith(x.message); } };
 };
+// The brain of this computer learns from the person: under its last answer they may write how it should have been.
+let learns = false, wish = "", lesson = null;
+const teach = (p, said) => {
+  lesson?.remove(); const b = lesson = el("button", "teach", "Öyrət"); b.type = "button"; b.title = "Bu cavab necə olmalı idi?"; p.after(b);
+  b.onclick = () => {
+    const f = el("form", "teach"), t = el("textarea"), ok = el("button", "go", "Yadda saxla"), no = el("button", "", "Ləğv et"), foot = el("div"), say = el("small", "", "Düzgün cavabı öz sözlərinizlə yazın.");
+    t.value = p.textContent; t.maxLength = 900; t.rows = 3; t.setAttribute("aria-label", "Düzgün cavab"); no.type = "button"; foot.append(ok, no); f.append(say, t, foot); b.replaceWith(f); lesson = null; t.focus(); f.scrollIntoView({ block: "nearest" });
+    no.onclick = () => { f.remove(); U.input.focus(); };
+    f.onsubmit = async (e) => { e.preventDefault(); ok.disabled = true; try { await api("memory", { teach: { said, answer: t.value } }); f.replaceWith(el("p", "step", "Öyrəndim. Buna oxşar mesajda belə danışacağam.")); U.input.focus(); } catch (x) { ok.disabled = false; say.textContent = x.message; } };
+  };
+};
 // It speaks first. Aloud only when the voice is on and nobody is talking or writing.
 let missed = false;
 const aside = async (e) => {
@@ -82,7 +93,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && mi
 const over = () => { if (bubble) bubble.textContent = bubble.textContent.trimEnd(); bubble = null; };
 const event = (e, live) => {
   const here = live && mine; // what another window asked for is only written here
-  if (e.type === "me") { over(); line("me", e.text); }
+  if (e.type === "me") { over(); wish = e.text; lesson?.remove(); line("me", e.text); }
   else if (e.type === "text") { if (!bubble) bubble = line("said", ""); const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60; bubble.textContent += e.text; if (near) log.scrollTop = 1e9; if (here) { if (aloud) V.speak(e.say ?? e.text); else H?.more(e.text); } }
   else if (e.type === "look") { over(); line("step", LOOKS[e.what] + (e.about ? `: ${e.about}` : "")); if (here && aloud) V.flush(); }
   else if (e.type === "do") { if (here) act(e); }
@@ -93,7 +104,7 @@ const event = (e, live) => {
   else if (e.type === "memory") { over(); kept(e); }
   else if (e.type === "wiped") { log.replaceChildren(); over(); past.hidden = true; open(false); }
   else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message); V.flush(); } }
-  else if (e.type === "end") { if (here && aloud) V.flush(); over(); if (live) mine = false; }
+  else if (e.type === "end") { if (here && aloud) V.flush(); const p = bubble || [...log.querySelectorAll(".said:not(.own)")].pop(); over(); if (live && learns && wish && !e.stopped && p) teach(p, wish); if (live) mine = false; }
 };
 
 /* ---------- asking the server ---------- */
@@ -105,7 +116,7 @@ const poll = async () => {
   try {
     // `here`: somebody is looking, and is not in the middle of saying or writing something.
     const here = !document.hidden && !V.taking && !V.hearing && !V.speaking && !U.input.value;
-    const got = await api("chat?after=" + after + (here ? "&here=1" : "")), live = !first; failed = 0;
+    const got = await api("chat?after=" + after + (here ? "&here=1" : "")), live = !first; failed = 0; learns = got.learns;
     if (got.last < after) { after = 0; log.replaceChildren(); first = true; soon(0); return; } // the server started anew
     for (const e of got.events) { after = e.seq; event(e, live); }
     if (first) { first = false; for (const [id, foot] of cards) if (id !== got.task && foot.querySelector("button")) foot.replaceChildren(el("small", "", "Artıq gözləmir.")); past.hidden = !log.childElementCount; }
@@ -140,7 +151,7 @@ const edge = () => {
   const p = line("note", "Azərbaycan səsi açılmadı: Microsoft Edge və internet lazımdır. "), b = el("button", "", "Edge-də aç"); b.type = "button"; p.append(b);
   b.onclick = async () => { try { await api("edge", {}); p.textContent = "Edge pəncərəsi açıldı."; } catch (x) { p.textContent = x.message; } };
 };
-const inform = () => { if (V.told) return; V.told = true; note("Mikrofondan gələn səs yalnız bu kompüterdə mətnə çevrilir və saxlanmır. Həmin mətn Claude-a gedir, son söhbət bu kompüterdə yadda qalır. " + (V.local() ? "Cavabı da bu kompüterdəki səs oxuyur." : "Cavabın mətni isə oxunmaq üçün Microsoft-a gedir.")); };
+const inform = () => { if (V.told) return; V.told = true; note("Mikrofondan gələn səs yalnız bu kompüterdə mətnə çevrilir və saxlanmır. " + (learns ? "Cavabı bu kompüterdəki model yazır" : "Həmin mətn Claude-a gedir") + ", son söhbət bu kompüterdə yadda qalır. " + (V.local() ? "Cavabı da bu kompüterdəki səs oxuyur." : "Cavabın mətni isə oxunmaq üçün Microsoft-a gedir.")); };
 const speaker = async (on) => { if (on) { const ok = await V.ready(); inform(); if (!ok) { edge(); return; } } V.on = on; face(); };
 loud.onclick = () => speaker(!V.on);
 // Which voice speaks. A chosen one says its name at once.

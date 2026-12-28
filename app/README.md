@@ -10,6 +10,11 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `chat.py`, `web/chat.js` — AETHER ilə söhbət. Açıq qalan Claude CLI (Sonnet, aləti yoxdur) cavab verir, `@@ {...}` sətirləri ilə fayl axtarır,
   oxuyur, nəsə göstərir. Bağlı fayllar bağlı qalır, mətn `redact`-dan keçir. Agentə tapşırıq yalnız kart olur, onu istifadəçi göndərir.
   Modelə [vəziyyət], [yaddaş] və [hadisə] bloklarını proqram yazır.
+- `local.py` — bu kompüterdəki beyin (aşağıda «Lokal beyin»), `chat.Brain` ilə eyni sözlər: `guide`, `open`, `ask`, `cut`, `close`. Kiçik model `@@` sətrini
+  sərbəst yazanda səhv edir və etmədən «etdim» deyir. Ona görə hər mesajda əvvəlcə bir addım seçir (`shape`: JSON sxemi, mühərrik başqa heç nə yazmağa qoymur),
+  sonra nə edildiyini bilərək danışır. Fayl və ya agent cavabı oxuyandan sonra siyahıda yalnız baxmaq və açmaq qalır (`allowed`): oxunan mətn ona iş verə bilmir.
+  Xatırlatmanın gününü və saatını `right` istifadəçinin sözü ilə tutuşdurur, səsi dəyişmək əmrini `voiced` tanıyır: uzun söhbətdə model onu bəzən yalnız «qeyd edirdi». Təlimatı `identity.md` deyil, onun qısa xülasəsidir (`GUIDE`): tam mətn yarı yeri tutur.
+  «Öyrət»: istifadəçinin öz cavabı `data/memory.json`-da `lessons`-dadır, oxşar mesajda [dərs] kimi verilir (`Chat.lessons`), modelin özü dəyişmir. Eyni mövzudursa, cavabdan dərhal əvvəl təkrar deyilir, səhv cavab isə söhbətdə əvəz olunur (`mend`). Test: `app.test_local`.
 - `memory.py`, `web/memory.js` — yaddaş: qeydlər (ən çox 100), xatırlatmalar (`when`) və son söhbətin 24 sətri, `data/memory.json`-da (Git-də yoxdur).
   Model `remember`, `remind`, `forget` yazır, istifadəçi hamısını «Yaddaş» pəncərəsində görür (`GET/POST /api/memory`). Açara oxşayan mətn yazılmır.
   Model indicə fayl və ya agent cavabı oxuyubsa, yaddaşa yalnız istifadəçi istəyəndə yazılır: oxunan mətn özünü yaddaşa sala bilməsin.
@@ -60,6 +65,16 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   (sayt, port, Windows tapşırığı, bitmə tarixi, `worker`: Cloudflare Worker-in son işləməsi istifadəçinin öz `cf` girişi ilə, `log`: son mesaj). Səhifə açıq olanda 5 dəqiqədən bir təzələnir (`/api/nexus`). Token oxunmur.
 - `test_server.py` — `python -B -m unittest app.test_server`.
 - Xəritə `cortex/`-dandır; səhifə yaddaşda qurulur, diskə yazılmır. İşə salmaq: `../AETHER.exe`, ehtiyat yol `../AETHER.bat` (Edge).
+
+## Lokal beyin
+
+Git-dən kənarda, `~/.aether/brain` qovluğundadır: `engine` və `models`.
+
+- `engine`: [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) Windows CUDA paketi və onun CUDA DLL-ləri, bir qovluqda (sınanan: b13751).
+- `models`: [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf) `gemma-4-E4B-q4_0.gguf` adı ilə, [Qwen 3.5 9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) `Qwen3.5-9B-Q4_K_M.gguf`. Biri kifayətdir, ikisi də Apache-2.0.
+
+`llama-server` yalnız `127.0.0.1`-də, hər dəfə yeni açar və port ilə açılır, AETHER ilə birlikdə bağlanır (Windows «job»). RTX 4060 (8 GB): Gemma səs və dinləmə ilə
+birlikdə 7,5 GB tutur, cavab 1-1,5 saniyəyə başlayır; Qwen-in yarısı prosessorda qalır, 4-8 saniyə. Seçilmiş beyin açılmasa, özbaşına Claude-a keçmir, xəbər verir.
 
 ## Lokal səslər
 

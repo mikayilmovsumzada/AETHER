@@ -35,8 +35,16 @@ AETHER YENİLƏNƏNDƏ
 SÖHBƏT (başın altındakı sətir)
   İstədiyiniz kimi yazın: sual, söhbət, «dünənki linux karuselini göstər», «saytlarım işləyir?», «karusel agentinə de, …».
   Agentə tapşırıq əvvəlcə kart kimi çıxır. «Göndər» basın və ya «hə» yazın, onda gedir.
-  Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Yazdığınız Claude-a gedir və Claude limitindən işləyir.
+  Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Beyin Gemma olanda söhbət kompüterdən çıxmır.
   Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
+
+BEYİN (IDENTITY hansı modellə düşünür)
+  «Yaddaş» pəncərəsində «Beyin» siyahısı: Gemma 4 (bu kompüterdə, internetsiz, sürətli), Qwen 3.5 (bu kompüterdə, yavaş), Claude (internetlə,
+      ən ağıllısı, Claude limitindən işləyir). Yaddaş hamısında eynidir. Özbaşına Claude-a keçmir. Agentlər əvvəlki kimi Claude və Codex işlədir.
+  Öyrət: Gemma və ya Qwen cavab verəndən sonra altındakı «Öyrət» düyməsini basın, düzgün cavabı öz sözlərinizlə yazın. Oxşar mesajda belə danışacaq.
+      Öyrətdikləriniz «Yaddaş» pəncərəsindədir, silmək olar. Claude-un cavablarını köçürməyin: Anthropic-in qaydası onunla başqa modeli öyrətməyi qadağan edir.
+  İlk mesaj 10 saniyəyə qədər çəkə bilər (model yüklənir). 15 dəqiqə söhbət olmasa, model videokartı boşaldır.
+  Modellərin yeri: istifadəçi qovluğunuzda .aether\brain
 
 YADDAŞ VƏ TƏŞƏBBÜS
   IDENTITY vacib olanı özü yadda saxlayır, ekranda bir sətir görünür, yanındakı «Sil» onu dərhal silir. «Yadda saxla ki, …» da olar.

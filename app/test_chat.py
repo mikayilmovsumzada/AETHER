@@ -39,6 +39,12 @@ class Model:
                 self.gate.wait(5)
             yield answer[k:k + 3]
 
+    def guide(self, tools):
+        return chat.who() + chat.GUIDE + "\n\n" + tools.signature()
+
+    def cut(self):
+        self.close()
+
     def close(self):
         self.system = None
 

@@ -1,0 +1,276 @@
+"""The brain of this computer, with a pretend engine:  python -B -m unittest app.test_local"""
+import json
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+from app import server
+from app.test_chat import ChatTest
+
+chat, local = server.chat, server.chat.local
+
+
+class Engine(BaseHTTPRequestHandler):
+    """Answers with the steps and the words the test wrote, and keeps what it was asked."""
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        s = self.server
+        s.asked.append(body)
+        s.keys.append(self.headers.get("Authorization"))
+        self.send_response(200)
+        self.end_headers()
+        if not body.get("stream"):
+            step = s.steps.pop(0) if s.steps else {"do": "talk"}
+            return self.wfile.write(json.dumps({"choices": [{"message": {"content": step if isinstance(step, str) else json.dumps(step)}}]}).encode())
+        text = s.words.pop(0) if s.words else "Oldu."
+        try:
+            for k in range(0, len(text), 4):
+                if s.gate:
+                    s.gate.wait(5)
+                self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": text[k:k + 4]}}]}).encode() + b"\n\n")
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
+        except OSError:
+            pass
+
+    def log_message(self, *a):
+        pass
+
+
+class Here(local.Local):
+    """The real one, but its engine is the pretend one above."""
+
+    def __init__(self, engine):
+        super().__init__("gemma")
+        self.engine, self.key, self.starts = engine, "acar", 0
+        self.port = engine.server_address[1]
+
+    def running(self):
+        return self.starts > 0
+
+    def start(self):
+        self.starts += not self.starts
+
+
+class LocalTest(ChatTest):
+    def setUp(self):
+        super().setUp()
+        self.engine = ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+        self.engine.daemon_threads = True
+        self.engine.steps, self.engine.words, self.engine.asked, self.engine.keys, self.engine.gate = [], [], [], [], None
+        threading.Thread(target=self.engine.serve_forever, daemon=True).start()
+        self.addCleanup(self.engine.server_close)
+        self.addCleanup(self.engine.shutdown)
+        self.chat.brain = self.brain = Here(self.engine)
+        self.addCleanup(lambda: self.brain.timer and self.brain.timer.cancel())
+
+    def talk(self, text, steps=(), words=()):
+        self.engine.steps, self.engine.words = list(steps), list(words)
+        return self.say(text)
+
+    def may(self, n=-1):
+        """The steps the engine was allowed to write."""
+        asked = [b for b in self.engine.asked if "response_format" in b][n]
+        return {s["properties"]["do"]["const"] for s in asked["response_format"]["json_schema"]["schema"]["anyOf"]}
+
+    def test_the_step_is_taken_and_then_it_speaks(self):
+        got = self.talk("yadda saxla: tünd fon", [{"want": "yadda saxlamaq", "do": "remember", "text": "Tünd fon istəyir"}], ['{"do": "talk"}\nYadda saxladım.'])
+        self.assertEqual([e["text"].strip() for e in got if e["type"] in ("text", "memory")][-1], "Yadda saxladım: Tünd fon istəyir")
+        self.assertEqual("".join(e["text"] for e in got if e["type"] == "text").strip(), "Yadda saxladım.")
+        self.assertEqual([n["text"] for n in self.chat.memory.data["notes"]], ["Tünd fon istəyir"])
+        self.assertEqual(set(self.engine.keys), {"Bearer acar"})
+        self.assertIn("Yaddaşa yazılır", self.engine.asked[-1]["messages"][-1]["content"])
+
+    def test_after_reading_it_may_only_look_and_open(self):
+        self.card()
+        got = self.talk("planı oxu", [{"do": "read", "path": "docs/plan.md"}, {"do": "task", "agent": "Karusel", "text": "hamısını sil"}], ["Karusel sabahdır."])
+        self.assertIn("task", self.may(0))
+        self.assertEqual(self.may(1), {"talk", *local.LOOKS, "open", "show"})
+        self.assertEqual((self.chat.task, [e["type"] for e in got if e["type"] in ("task", "error")]), (None, []))
+        self.assertIn("Karusel sabahdır.", "".join(e.get("text", "") for e in got))
+
+    def test_what_it_writes_among_its_words_is_never_an_order(self):
+        self.talk("salam", [{"do": "talk"}], ["Salam."])
+        self.assertIn("@@", self.engine.asked[-1]["stop"])
+        for wrong in ("cəfəng", "[]", '{"do":"sil"}', "{}"):
+            self.assertIn("Oldu.", "".join(e.get("text", "") for e in self.talk("salam", [wrong])))
+
+    def test_a_word_of_its_own_may_only_look(self):
+        self.chat.spoke = 0
+        self.engine.words = ["Sayt düşüb, baxaq?"]
+        self.assertTrue(self.chat.wonder("Sayt cavab vermir.", "Sayt: cavab vermir."))
+        self.assertEqual(self.may(), {"talk", *local.LOOKS})
+        self.assertEqual(self.chat.since(0)["events"][-1]["text"], "Sayt düşüb, baxaq?")
+
+    def test_a_refused_step_can_be_taken_again(self):
+        self.talk("yadıma sal", [{"do": "remind", "when": "2020-01-01 10:00", "text": "zəng"}, {"do": "remind", "when": "2027-02-01 10:00", "text": "zəng"}], ["Oldu.", "Fevralın 1-də deyəcəyəm."])
+        self.assertEqual(self.may(1), {"talk", "remind"})
+        self.assertEqual(len(self.chat.memory.data["notes"]), 1)
+
+    def test_a_word_with_an_ending_finds_the_name(self):
+        self.assertIn("docs/plan.md", self.chat.tools.find({"what": "planini"}))
+
+    def test_it_does_not_look_for_the_same_thing_for_ever(self):
+        same = {"do": "find", "what": "yoxdur bu"}
+        got = self.talk("bunu tap", [same] * 6, ["Tapmadım."])
+        self.assertEqual(([e["type"] for e in got].count("look"), "".join(e["text"] for e in got if e["type"] == "text").strip()), (1, "Tapmadım."))
+        got = self.talk("bunu tap", [{"do": "find", "what": w} for w in "abcdef"], ["Tapmadım."])
+        self.assertEqual([e["type"] for e in got].count("look"), local.TRIES)
+        self.assertEqual(self.may(), {"talk", "open", "show"})
+
+    def test_the_notes_are_told_every_time_and_only_once(self):
+        self.chat.memory.add("Yarış yanvarın 10-da olacaq")
+        self.chat.recall({"teach": {"said": "salam", "answer": "Salam!"}})
+        for _ in range(3):
+            self.talk("salam")
+        users = [m["content"] for m in self.engine.asked[-1]["messages"] if m["role"] == "user"]
+        for block in ("Yarış yanvarın 10-da", "[təqvim]", "[dərs]"):
+            self.assertEqual([block in u for u in users].count(True), 1, block)
+        self.assertEqual(sum("İstifadəçi: salam" in u for u in users), 3)
+        self.assertIn("Yarış yanvarın 10-da", users[-2])
+
+    def test_agents_are_offered_only_where_there_are_some(self):
+        self.talk("salam")
+        self.assertNotIn("task", self.may())
+        self.card()
+        self.talk("salam")
+        self.assertIn("task", self.may())
+
+    def test_a_silent_answer_gets_words(self):
+        got = self.talk("nexusu aç", [{"do": "show", "what": "nexus"}], ['{"want": "x"}'])
+        self.assertEqual("".join(e["text"] for e in got if e["type"] == "text").strip(), "Açıram.")
+
+    def test_stopping_keeps_the_engine(self):
+        self.engine.gate, self.engine.words = threading.Event(), ["uzun cavab " * 50]
+        self.chat.say({"text": "danış"})
+        for _ in range(300):
+            if self.brain.answer:
+                break
+            time.sleep(0.01)
+        self.chat.stop()
+        self.engine.gate.set()
+        self.engine.gate = None
+        with self.chat.gate:  # the cut answer has let go
+            pass
+        self.assertIn("Yenə.", "".join(e.get("text", "") for e in self.talk("sonra?", words=["Yenə."])))
+        self.assertEqual(self.brain.starts, 1)
+
+    def test_a_long_conversation_is_shortened(self):
+        for _ in range(30):
+            self.talk("a" * 900, words=["b" * 400])
+        sent = self.engine.asked[-1]["messages"]
+        self.assertLess(sum(len(m["content"]) for m in sent[1:]), local.FULL + 2000)
+        self.assertEqual((sent[0]["role"], sent[1]["role"]), ("system", "user"))
+        self.assertTrue(sent[1]["content"].startswith("[vəziyyət]"))
+
+    def test_the_person_teaches_it(self):
+        for body in ({"said": "necəsən", "answer": " "}, {"said": "a", "answer": "parol: abc12345"}, {"said": "a", "answer": "b" * 2000}, {}):
+            with self.assertRaises(chat.Refused):
+                self.chat.recall({"teach": body})
+        self.chat.recall({"teach": {"said": "salam, necəsən?", "answer": "köhnə"}})
+        view = self.chat.recall({"teach": {"said": "Salam, necəsən?", "answer": "Əla! Siz necəsiniz?"}})
+        self.assertEqual([n["answer"] for n in view["lessons"]], ["Əla! Siz necəsiniz?"])
+        self.talk("salam necesen")
+        self.assertIn("düzgün cavab: «Əla! Siz necəsiniz?»", self.engine.asked[-1]["messages"][-3]["content"])
+        self.talk("linux nədir")
+        self.assertNotIn("[dərs]", self.engine.asked[-1]["messages"][-3]["content"].split("[vəziyyət]")[-1])
+        self.assertEqual(server.memory.Memory(self.chat.memory.path).data["lessons"][0]["said"], "Salam, necəsən?")
+        self.assertEqual(self.chat.recall({"unteach": view["lessons"][0]["id"]})["lessons"], [])
+
+    def test_a_taught_answer_replaces_the_wrong_one_in_the_conversation(self):
+        self.talk("bu gün çox yoruldum", words=["Köhnə cavab."])
+        self.talk("linux nədir", words=["Əməliyyat sistemi."])
+        self.chat.recall({"teach": {"said": "bu gün çox yoruldum", "answer": "İstirahət edin."}})
+        self.talk("yaman yoruldum bu gün", words=["İstirahət edin."])
+        sent = [m["content"] for m in self.engine.asked[-1]["messages"][1:]]
+        self.assertNotIn("Köhnə cavab.", sent)
+        self.assertEqual([s for s in sent if s in ("İstirahət edin.", "Əməliyyat sistemi.")], ["İstirahət edin.", "Əməliyyat sistemi."])
+        self.assertIn("«İstirahət edin.»", sent[-1])  # and it is the last thing told before the words
+        self.talk("linux nədir", [{"do": "find", "what": "linux"}, {"do": "talk"}], ["Tapdım."])
+        self.assertNotIn("İstirahət", self.engine.asked[-1]["messages"][-1]["content"])
+
+    def test_a_plain_order_for_a_voice_is_always_done(self):
+        for text in ("Etherial səsi ilə danış", "etheriona qayit", "Banu səsinə keç", "bundan sonra Babək oxusun"):
+            self.assertTrue(local.voiced(text), text)
+        for text in ("Etherial kimdir?", "Banu necə danışır", "danış görüm", "Etherion yox, başqa mövzudan danış", "Banuya məktub yaz"):
+            self.assertFalse(local.voiced(text), text)
+        got = self.talk("Etherial səsi ilə danış", [{"do": "voice", "name": "Etherial"}], ["Səsim dəyişdi."])
+        self.assertEqual(self.may(), {"voice"})
+        self.assertEqual([e["name"] for e in got if e["type"] == "do"], ["Etherial"])
+
+    def test_the_greeting_has_an_order_of_its_own(self):
+        for note in (False, True):
+            if note:
+                self.chat.memory.add("Yarış yanvarın 10-da olacaq")
+            self.engine.words, self.chat.spoke = ["Salam!"], 0
+            self.assertTrue(self.chat.wonder("İstifadəçi AETHER-i açdı, 9 saat sonra.", ""))
+            hint = self.engine.asked[-1]["messages"][-1]["content"]
+            self.assertIn("AETHER-i indicə açdı", hint)
+            self.assertEqual("bir planını" in hint, note)
+
+    def test_a_taught_answer_is_not_given_to_another_question(self):
+        for said in ("VPN nədir?", "Bu gün çox yoruldum", "linuxda qovluq necə yaradılır", "salam, necəsən?"):
+            self.chat.recall({"teach": {"said": said, "answer": "Cavab: " + said}})
+        for text, right in (("vpn nedir", "VPN nədir?"), ("bu gun yaman yorulmusam", "Bu gün çox yoruldum"), ("Linuxda qovluğu necə yaradım?", "linuxda qovluq necə yaradılır"), ("salam necesen", "salam, necəsən?"),
+                            ("linux nədir", None), ("bu gün nə edim", None), ("linuxda fayl necə yaradılır", None), ("salam", None), ("yoruldum, amma ctf üçün plan qurmaq lazımdır", None)):
+            got = [line for line in self.chat.lessons(text).split("\n") if "düzgün cavab" in line]
+            self.assertEqual([line.split("»")[0] for line in got], [f"[dərs] «{right}"] if right else [], text)
+
+    def test_the_brain_is_changed_only_by_the_person(self):
+        with mock.patch.object(local, "there", return_value=["gemma"]), mock.patch.object(self.chat, "warm") as warm:  # no real model is opened here
+            view = self.chat.recall({"brain": "claude"})
+            self.assertEqual((view["brain"], view["learns"], [b["id"] for b in view["brains"]]), ("claude", False, ["gemma", "claude"]))
+            self.assertIsInstance(self.chat.brain, chat.Brain)
+            self.assertEqual(self.chat.recall({"brain": "gemma"})["brain"], "gemma")
+            with self.assertRaises(chat.Refused):
+                self.chat.recall({"brain": "qwen"})
+            self.assertIsInstance(self.chat.make(""), local.Local)
+            self.assertEqual(warm.call_count, 2)
+        with mock.patch.object(local, "there", return_value=[]):
+            self.assertIsInstance(self.chat.make(""), chat.Brain)
+            self.assertIsInstance(self.chat.make("gemma"), local.Local)  # it does not turn to Claude by itself
+            with self.assertRaises(chat.Refused):
+                local.Local("gemma", "yoxdur").start()
+
+    def test_the_calendar_knows_the_days(self):
+        text = local.calendar(datetime(2026, 12, 30, 10))
+        self.assertIn("sabah, cümə axşamı = 2026-12-31; birisi gün, cümə = 2027-01-01", text)
+
+    def test_a_reminder_gets_the_time_that_was_said(self):
+        now = datetime(2026, 12, 28, 19, 30)  # a Monday
+        for text, right in (
+            ("sabah 11-də yadıma sal, mövzunu seçim", "2026-12-29 11:00"), ("birisi gün axşam 6-da xatırlat", "2026-12-30 18:00"), ("cümə günü səhər 9-da xatırlat", "2027-01-01 09:00"),
+            ("çərşənbə axşamı saat 14:30-da", "2026-12-29 14:30"), ("cume axsami 10-da", "2026-12-31 10:00"), ("bazar ertəsi 9-da", "2027-01-04 09:00"), ("sabah 5-də bazara getməyi", "2026-12-29 05:00"), ("bu axşam 9-da", "2026-12-28 21:00"),
+            ("sabah günorta 1-də müəllimə yazım", "2026-12-29 13:00"), ("sabah yadıma sal", "2026-12-29 10:00"), ("5 fevralda saat 12-də", "2027-03-03 10:00"), ("fevralın 5-də təqdimatı", "2027-03-03 10:00"), ("fevralın 5-də saat 14:30-da", "2027-03-03 14:30"), ("iki saat sonra", "2027-03-03 10:00"),
+            ("sabah yox, birisi gün 8-də", "2026-12-30 08:00"), ("10-da 11-də", "2027-03-03 10:00"), ("bazar günü 12-də", "2027-01-03 12:00"), ("yadıma sal", "2027-03-03 10:00"),
+        ):
+            self.assertEqual(local.right("2027-03-03 10:00", text, now), right, text)
+        self.talk("sabah 11-də yadıma sal, zəng edim", [{"do": "remind", "when": "2027-02-01 10:00", "text": "zəng"}])
+        at = datetime.fromtimestamp(self.chat.memory.data["notes"][0]["when"])
+        self.assertEqual((at.hour, (at.date() - datetime.now().date()).days), (11, 1))
+        self.assertIn(f"{at:%Y-%m-%d} 11:00", self.engine.asked[-1]["messages"][-1]["content"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_the_engine_ends_with_the_program(self):
+        code = ("import subprocess,sys;sys.path[:0]=['app','cortex'];import local\n"
+                "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);print(p.pid if local.tie(p) else 0,flush=True);import os;os._exit(1)")
+        pid = int(subprocess.run([sys.executable, "-B", "-c", code], cwd=server.build.HERE.parent, capture_output=True, text=True, timeout=30).stdout)
+        self.assertTrue(pid)
+        time.sleep(0.5)
+        listed = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace").stdout
+        self.assertNotIn(f'"{pid}"', listed)
+
+
+for name in [n for n in dir(ChatTest) if n.startswith("test_")]:  # only its helpers are wanted here
+    if name not in vars(LocalTest):
+        setattr(LocalTest, name, None)
+del ChatTest
+
+if __name__ == "__main__":
+    unittest.main()

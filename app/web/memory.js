@@ -35,9 +35,22 @@ const draw = (got) => {
     });
     foot.append(wipe);
   }
+  // Which model thinks. The change is at once; the memory stays the same.
+  const brain = el("label", "brain"), which = el("select"), school = el("details");
+  for (const b of got.brains) { const o = el("option", "", b.name); o.value = b.id; o.selected = b.id === got.brain; which.append(o); }
+  which.onchange = async () => { which.disabled = true; try { draw(await ask({ brain: which.value })); tell("Beyin dəyişdi. Yaddaş eyni qalır."); } catch (e) { which.value = got.brain; which.disabled = false; tell(e.message); } };
+  brain.append(el("span", "", "Beyin"), which);
+  if (got.lessons.length) {
+    const taught = el("ul"); school.append(el("summary", "", `Öyrətdikləriniz: ${got.lessons.length}`), taught);
+    for (const n of got.lessons) {
+      const li = el("li"), text = el("div"), drop = button("Sil", async () => { await ask({ unteach: n.id }); li.remove(); });
+      drop.setAttribute("aria-label", `Sil: ${n.said}`); text.append(el("small", "", n.said), el("span", "", n.answer)); li.append(text, drop); taught.append(li);
+    }
+  }
   const top = el("header"), shut = el("button", "", "✕"); shut.type = "button"; shut.setAttribute("aria-label", "Bağla"); shut.onclick = () => close(); top.append(el("b", "title", "Yaddaş"), shut);
   box.replaceChildren(top, got.notes.length ? list : el("p", "", "Hələ qeyd yoxdur. IDENTITY söhbətdə vacib olanı özü yazır, «yadda saxla» da deyə bilərsiniz."), own,
-    el("p", "", "Agent işini bitirəndə, xidmətdə problem olanda, tarix yaxınlaşanda və uzun fasilədən sonra ilk sözü o deyir."), foot, status);
+    el("p", "", "Agent işini bitirəndə, xidmətdə problem olanda, tarix yaxınlaşanda və uzun fasilədən sonra ilk sözü o deyir."), brain,
+    el("p", "", got.learns ? "Söhbət kompüterdən çıxmır. Cavabın altındakı «Öyrət» ilə ona necə danışmağı göstərin." : "Yazdığınız Claude-a gedir və onun limitindən işləyir."), ...(got.lessons.length ? [school] : []), foot, status);
   tell("");
 };
 const close = () => { if (box.hidden) return; box.hidden = true; key.setAttribute("aria-expanded", "false"); if (back?.isConnected) back.focus(); };

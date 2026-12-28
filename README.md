@@ -4,7 +4,7 @@ Windows üçün şəxsi idarə paneli: fayllarınızın 3D xəritəsi, AI agentl
 
 ## Nələr var
 
-- **IDENTITY** — ekranın ortasındakı rəqəmsal baş. Yazdığınızı və ya dediyinizi başa düşür, Azərbaycanca cavab verir. Vacib olanı yadda saxlayır, vaxtında xatırladır və nəsə baş verəndə ilk sözü özü deyir.
+- **IDENTITY** — ekranın ortasındakı rəqəmsal baş. Bu kompüterdəki açıq modellə və ya Claude ilə düşünür, seçim sizindir. Yazdığınızı və ya dediyinizi başa düşür, Azərbaycanca cavab verir. Vacib olanı yadda saxlayır, vaxtında xatırladır və nəsə baş verəndə ilk sözü özü deyir.
 - **CORTEX** — seçdiyiniz qovluğun 3D xəritəsi: hər fayl bir nöqtədir, əlaqələr kodun və sənədlərin özündən çıxarılır.
 - **Agentlər** — Claude və Codex-ə tapşırıq verirsiniz, gedişə baxırsınız, riskli addımları təsdiqləyirsiniz, işi geri qaytara bilirsiniz.
 - **Fayl paneli** — köçürmə, ad dəyişmə, mətn redaktəsi və silmə. Hər dəyişiklik əvvəl göstərilir, silinənlər zibildən qayıdır.
@@ -17,7 +17,8 @@ Windows üçün şəxsi idarə paneli: fayllarınızın 3D xəritəsi, AI agentl
 - Səsli cavab üçün iki yoldan biri. Heç biri yoxdursa, AETHER yalnız yazı ilə cavab verir:
   - Etherion və Etherial: AETHER-in öz səsləri, bu kompüterdə hazırlanır, internet istəmir. NVIDIA videokartı (8 GB) və təxminən 10 GB yer lazımdır. Qurmaq: [app/README.md](app/README.md#lokal-səslər).
   - Microsoft Edge: Babək və Banu səsləri. AETHER onu arxada görünmədən işlədir, internet lazımdır. Lokal səs açılmayanda da ehtiyat budur.
-- Söhbət və agentlər üçün: Claude Code CLI və ya Codex CLI, öz hesabınızla giriş edilmiş halda.
+- Söhbət üçün iki yoldan biri: bu kompüterdəki Gemma 4 və ya Qwen 3.5 modeli (internet istəmir, NVIDIA kartı ilə rahat işləyir, qurmaq: [app/README.md](app/README.md#lokal-beyin)), ya da Claude Code CLI.
+- Agentlər üçün: Claude Code CLI və ya Codex CLI, öz hesabınızla giriş edilmiş halda.
 - Səslə danışmaq üçün (istəyə bağlı): `pip install faster-whisper`. Azərbaycancanı daha dəqiq tanıması üçün [hasan0v/whisper-turbo-az-ct2](https://huggingface.co/hasan0v/whisper-turbo-az-ct2) modelini `data/ear/model` qovluğuna qoyun.
 - Audit səhifəsi üçün (istəyə bağlı): AuditPulse.
 
@@ -43,8 +44,8 @@ NEXUS-da öz xidmətlərinizi görmək üçün `app/nexus.example.json` faylın�
 
 - Açarlar, parollar, `.env` faylları və bazalar bağlıdır: xəritədə yalnız adları görünür, söhbət onları oxumur.
 - Mikrofonun səsi kompüterinizdə tanınır və saxlanmır. Cavabı Etherion və ya Etherial oxuyanda mətn kompüterdən çıxmır, Edge səsləri oxuyanda isə Microsoft-a gedir.
-- IDENTITY-nin yaddaşı (qeydlər, xatırlatmalar, son söhbət) yalnız kompüterinizdəki `data/memory.json` faylındadır. «Yaddaş» pəncərəsində hamısını görür və silirsiniz. Söhbət zamanı bu qeydlər də Claude-a gedir.
-- Söhbətə və agentlərə yazdığınız mətn, onların oxuduğu fayllar seçdiyiniz xidmətə (Claude və ya Codex) göndərilir.
+- IDENTITY-nin yaddaşı (qeydlər, xatırlatmalar, son söhbət) yalnız kompüterinizdəki `data/memory.json` faylındadır. «Yaddaş» pəncərəsində hamısını görür və silirsiniz. Beyin Claude seçilibsə, söhbət zamanı bu qeydlər də ona gedir.
+- Lokal beyin seçiləndə söhbət kompüterdən çıxmır. Beyin Claude olanda söhbət, agentlərə yazdığınız mətn və onların oxuduğu fayllar isə həmişə seçdiyiniz xidmətə (Claude və ya Codex) göndərilir.
 
 ## Sınaqlar
 

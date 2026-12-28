@@ -276,7 +276,7 @@ class Handler(endir.Handler):
             if after.isascii() and after.isdigit() and len(after) < 9:
                 return self.answer(lambda: self.server.chat.since(int(after), "here" in query))
         if what == "memory":
-            return self.answer(self.server.chat.memory.view)
+            return self.answer(self.server.chat.view)
         if what == "speaker":
             for key, ask in (("next", self.server.speaker.next), ("after", self.server.speaker.since)):
                 number = query.get(key, [""])[0]
