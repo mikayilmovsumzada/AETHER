@@ -18,6 +18,11 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `memory.py`, `web/memory.js` — yaddaş: qeydlər (ən çox 100), xatırlatmalar (`when`) və son söhbətin 24 sətri, `data/memory.json`-da (Git-də yoxdur).
   Model `remember`, `remind`, `forget` yazır, istifadəçi hamısını «Yaddaş» pəncərəsində görür (`GET/POST /api/memory`). Açara oxşayan mətn yazılmır.
   Model indicə fayl və ya agent cavabı oxuyubsa, yaddaşa yalnız istifadəçi istəyəndə yazılır: oxunan mətn özünü yaddaşa sala bilməsin.
+- `brief.py` — günün icmalı. Xəritədəki `TASKS.md`, `TODO.md`, `tapşırıqlar.md` kimi siyahılarda açıq `- [ ]` işlərin yaxın 7 gündəki tarixini qayda ilə tapır
+  (`2027-01-02`, `02.01.2027`, `2 yanvar`), xatırlatmaları, bitmə tarixlərini, problemli xidmətləri və agentlərin son 24 saatını əlavə edir. Bu günün tarixi çox vaxt sadəcə
+  yazılma günüdür, ona görə yalnız başlıqda, «due», «son tarix» kimi sözdən sonra və ya əvvəlki icmalda irəlidə olubsa sayılır (`ahead`). Yalnız oxuyur.
+  Gündə bir dəfə, saat 5-dən sonra, istifadəçi kompüterin yanında olanda (`idle`) deyilir, soruşanda da (`day` addımı). Səhifə altında eyni sətirləri göstərir, klik mənbəyi açır.
+  Kiçik model günləri qarışdırırdı: ona görə lokal beyində günlü cümlələri proqram qurur (`say`, konkret sualda `Tools.about`), model yalnız ingiliscə iş adını Azərbaycanca yazır (`Local.names`). Test: `app.test_memory`.
 - `watch.py` — təşəbbüs. 3 saniyədən bir baxır: vaxtı çatan xatırlatma, bitən agent, düşən və ya düzələn xidmət (15 dəqiqədən bir yoxlanır),
   yaxınlaşan tarix (14, 7, 3, 1, 0 gün), 6 saatdan sonra salam. `Chat.wonder` hadisəni modelə verir, o vaxt model yalnız baxa bilər, heç nə açmır,
   kart qoymur. Səhifə öndə deyilsə, istifadəçi yazır və ya danışırsa, gözləyir. Gündə ən çox 14 dəfə, sonra hazır cümlə deyilir. Test: `app.test_memory`.

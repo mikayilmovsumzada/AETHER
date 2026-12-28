@@ -8,7 +8,7 @@ const api = async (path, body) => {
   const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const got = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(got.message || "Server cavab vermədi. AETHER-i yenidən açın."), { code: got.code || got.error }); return got;
 };
-const LOOKS = { find: "fayllarda axtarır", list: "qovluğa baxır", read: "oxuyur", grep: "mətnlərdə axtarır", journal: "jurnala baxır", changes: "dəyişikliklərə baxır", nexus: "xidmətlərə baxır", agents: "agentlərə baxır" };
+const LOOKS = { day: "günün işlərinə baxır", find: "fayllarda axtarır", list: "qovluğa baxır", read: "oxuyur", grep: "mətnlərdə axtarır", journal: "jurnala baxır", changes: "dəyişikliklərə baxır", nexus: "xidmətlərə baxır", agents: "agentlərə baxır" };
 const MODES = { read: "yalnız oxuyur", work: "qovluqda işləyir", write: "nüsxədə yazır" };
 
 const box = el("section"); box.id = "talk"; box.hidden = true; box.setAttribute("aria-label", "Söhbət");
@@ -64,6 +64,13 @@ const card = (e) => {
   const pick = async (allow) => { go.disabled = no.disabled = true; try { await api("chat", { task: e.task, allow }); touched = performance.now(); soon(0); } catch (x) { foot.replaceChildren(el("small", "", x.message)); } };
   go.onclick = () => pick(true); no.onclick = () => pick(false); cards.set(e.task, foot); log.append(c); log.scrollTop = 1e9;
 };
+// The day's brief as rows from the lists themselves; a row opens the place it was taken from.
+const brief = (e) => {
+  const c = el("div", "brief"); c.append(el("b", "", "Günün icmalı"), el("small", "", e.day));
+  for (const r of e.rows) { const b = el("button", r.warn ? "warn" : ""); b.type = "button"; b.title = r.about || "Aç"; b.append(el("span", "", r.when), el("span", "", r.text)); b.onclick = () => act(r.path ? { do: "open", path: r.path } : { do: "show", what: r.show }); c.append(b); }
+  if (e.more) c.append(el("small", "", `və daha ${e.more}`)); if (!e.rows.length) c.append(el("small", "", "Tarixi yaxın olan iş yoxdur.")); log.append(c);
+  log.scrollTop += (c.previousElementSibling || c).getBoundingClientRect().top - log.getBoundingClientRect().top; // its own words stay in sight above the rows
+};
 // What it remembered, with a way back at once.
 const kept = (e) => {
   const p = line("step", e.text + " "); if (!e.id) return;
@@ -101,6 +108,7 @@ const event = (e, live) => {
   else if (e.type === "settled") { cards.get(e.task)?.replaceChildren(el("small", e.bad ? "bad" : "", e.text)); if (live) window.aetherAgents?.wake(); } // the head starts to think
   else if (e.type === "news") { line("note", e.text); if (live && document.hidden) missed = true; if (live && !document.hidden) { open(true); if (V.on || V.listening) { V.speak(e.text); V.flush(); } } }
   else if (e.type === "own") { over(); line("said own", e.text); if (live) aside(e); }
+  else if (e.type === "brief") { over(); brief(e); }
   else if (e.type === "memory") { over(); kept(e); }
   else if (e.type === "wiped") { log.replaceChildren(); over(); past.hidden = true; open(false); }
   else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message); V.flush(); } }

@@ -13,7 +13,7 @@ from agentapi import SECRET, Refused
 
 NOTES, LONG, TALK = 100, 300, 24  # how many notes, characters of one, lines of the last conversation
 LESSONS, ANSWER = 300, 900  # how many answers the person has taught, characters of one
-EMPTY = {"next": 1, "notes": [], "talk": [], "talked": 0, "own": True, "met": 0, "told": {}, "brain": "", "lessons": []}
+EMPTY = {"next": 1, "notes": [], "talk": [], "talked": 0, "own": True, "met": 0, "told": {}, "brain": "", "lessons": [], "brief": "", "ahead": []}
 MONTHS = "yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr".split()
 
 
@@ -37,6 +37,7 @@ def sound(data):
     out["notes"] = [{"id": n["id"], "text": n["text"][:LONG], "ts": n.get("ts") or 0, "when": n.get("when")} for n in out["notes"]
                     if isinstance(n, dict) and type(n.get("id")) is int and isinstance(n.get("text"), str) and type(n.get("ts") or 0) in (int, float)
                     and type(n.get("when") or 0) in (int, float)][:NOTES]
+    out["ahead"] = [line for line in out["ahead"] if isinstance(line, str)][:200]
     out["talk"] = [line for line in out["talk"] if isinstance(line, str)][-TALK:]
     out["lessons"] = [{"id": n["id"], "said": n["said"][:LONG], "answer": n["answer"][:ANSWER], "ts": n.get("ts") or 0} for n in out["lessons"]
                       if isinstance(n, dict) and type(n.get("id")) is int and isinstance(n.get("said"), str) and isinstance(n.get("answer"), str) and type(n.get("ts") or 0) in (int, float)][:LESSONS]

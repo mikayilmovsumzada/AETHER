@@ -8,7 +8,7 @@ from unittest import mock
 from app import server
 from app.test_chat import ChatTest
 
-memory, chat = server.memory, server.chat
+memory, chat, brief = server.memory, server.chat, server.chat.brief
 soon = lambda **k: (datetime.now() + timedelta(**k)).strftime("%Y-%m-%d %H:%M")
 
 
@@ -16,7 +16,8 @@ class Base(ChatTest):
     def setUp(self):
         super().setUp()
         self.store, self.watch, self.now = self.chat.memory, self.chat.watch, time.time()
-        self.watch.clock = lambda: self.now
+        self.watch.clock, self.watch.idle = lambda: self.now, lambda: 0
+        self.store.put(brief=str(datetime.fromtimestamp(self.now).date()))  # said already, but for the tests of the brief
         self.server.nexus.now = lambda again=False: self.server.nexus.data
         self.server.nexus.data, self.server.nexus.time = {"nodes": []}, self.now
 
@@ -198,6 +199,132 @@ class WatchTest(Base):
             self.assertEqual([e["type"] for e in self.look(100)], ["own"])
             self.assertIn("7 slayd hazırdır", self.model.asked[-1])
             self.assertEqual(self.look(100), [])
+
+
+class BriefTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0).timestamp()
+        self.today = datetime.fromtimestamp(self.now).date()
+        self.store.put(brief="", met=self.now - 3600)
+        self.list = ""
+
+    def lists(self, *lines):
+        root = server.build.ROOT
+        (root / "docs" / "TASKS.md").write_text("\n".join(lines), encoding="utf-8")
+
+    def on(self, days):
+        return self.today + timedelta(days=days)
+
+    def tasks(self, *lines, known=()):
+        return [((t["date"] - self.today).days, t["title"]) for t in brief.due("\n".join(lines), self.today, known)]
+
+    def test_near_days_of_open_tasks_are_found_and_nothing_else(self):
+        self.assertEqual(self.tasks(
+            f"- [ ] {self.on(0)} — **Hackathon, Sat {self.on(3)}, 09:00**, akt zalı",
+            f"- [ ] **Bot check**: sent {self.on(0)}. Next check **{self.on(7)}**, then weekly",
+            f"- [ ] Letter was sent {self.on(0)}; nothing else",
+            f"- [x] done, due {self.on(2)}",
+            f"- [ ] far {self.on(8)} and past {self.on(-1)} and wrong 2026-13-45",
+            f"* [ ] hesabat {self.on(1):%d.%m.%Y}",
+            f"  - [ ] imtahan {self.on(2).day} {memory.MONTHS[self.on(2).month - 1]} saat 10",
+            f"plain text {self.on(1)}"),
+            [(3, "Hackathon, 09:00"), (7, "Bot check"), (1, f"hesabat {self.on(1):%d.%m.%Y}"), (2, f"imtahan {self.on(2).day} {memory.MONTHS[self.on(2).month - 1]} saat 10")])
+
+    def test_a_day_that_was_ahead_still_counts_when_it_comes(self):
+        line = f"- [ ] **Saytı yoxla**: Google {self.on(0)} görsün"
+        self.assertEqual(self.tasks(line), [])
+        self.assertEqual(self.tasks(line, known=[brief.key(self.today, "Saytı yoxla")]), [(0, "Saytı yoxla")])
+        self.assertEqual(self.tasks(f"- [ ] report due {self.on(0)}"), [(0, "report due")])
+
+    def test_only_the_sentence_of_the_day_is_taken(self):
+        for line, want in ((f"**X** — old text. Next check **{self.on(2)}**, then weekly. Open", f"Next check {self.on(2)}, then weekly"),
+                           (f"**X** a; (4) check Google around {self.on(2)} to see it (now 4)", f"check Google around {self.on(2)} to see it (now 4"),
+                           (f"**X**: FOO 12-22 19:00, BAR 12-30, ABC grant {self.on(2)}, Demo {self.on(30)}.", f"ABC grant {self.on(2)}")):
+            self.assertEqual([t["about"] for t in brief.due("- [ ] " + line, self.today)], [want])
+
+    def morning(self, *answers):
+        self.model.answers = list(answers)
+        self.assertEqual(self.look(), [])  # a moment for the page
+        return self.look(13)
+
+    def test_the_first_opening_of_a_day_brings_the_brief_once(self):
+        self.lists(f"- [ ] **Hackathon**, due {self.on(2)}, token = abc123456789")
+        self.store.add("Əliyə zəng", self.now + 7200)
+        self.server.nexus.data = {"nodes": [{"id": "site", "name": "Sayt", "about": "", "state": "bad", "text": "cavab vermir"},
+                                            {"id": "key", "name": "API açarı", "about": "", "state": "warn", "text": "6 gün qalıb", "kind": "until", "until": str(self.on(6))}]}
+        got = self.morning("Sabahınız xeyir! Hackathondan başlayaq?")
+        self.assertEqual([e["type"] for e in got], ["own", "brief"])
+        rows = [(r["when"], r["text"], r.get("path") or r["show"]) for r in got[1]["rows"]]
+        self.assertEqual([r[1:] for r in rows], [("Əliyə zəng", "memory"), ("Hackathon", "docs/TASKS.md"), ("API açarı", "nexus"), ("Sayt: cavab vermir", "nexus")])
+        self.assertEqual(rows[0][0], "bu gün")
+        asked = self.model.asked[-1]
+        self.assertIn("[icmal]", asked)
+        self.assertIn("2 gün sonra", asked)
+        self.assertNotIn("abc123456789", asked + json.dumps(got))
+        self.assertEqual(self.look(100), [])  # neither the brief nor the trouble again
+        self.assertEqual(memory.Memory(self.store.path).data["ahead"], [f"{self.on(2)}|Hackathon"])
+        self.store.drop(self.store.data["notes"][0]["id"])
+        self.now += 86400
+        self.model.answers = ["Sabahınız xeyir!"]
+        self.assertEqual([e["type"] for e in self.look(13)], ["own", "brief"])  # AETHER stayed open for the night
+
+    def test_the_small_brain_does_not_say_the_days_itself(self):
+        self.lists(f"- [ ] **Hackathon**, due {self.on(2)}")
+        with mock.patch.object(self.chat, "learns", return_value=True):
+            got = self.morning("Hackathon sabahdır")
+        self.assertEqual([e["type"] for e in got], ["own", "brief"])
+        self.assertTrue(got[0]["text"].startswith("Sabahınız xeyir! ") and "günü: Hackathon." in got[0]["text"], got)
+        self.assertEqual(self.model.asked, [])
+        self.assertIn("günün icmalını dedin", "\n".join(self.chat.head()))
+
+    def test_nobody_at_the_computer_or_before_the_morning(self):
+        self.watch.idle = lambda: 600
+        self.assertEqual(self.morning("x"), [])
+        self.watch.idle = lambda: 0
+        self.now = datetime.now().replace(hour=3, minute=0).timestamp()
+        self.store.put(met=self.now)
+        self.assertEqual(self.look(20), [])
+        self.assertEqual(self.model.asked, [])
+
+    def test_the_rows_come_also_when_the_model_fails_and_not_when_switched_off(self):
+        self.lists(f"- [ ] **Hackathon**, due {self.on(2)}")
+        with mock.patch.object(self.model, "ask", side_effect=chat.Refused("brain", "yox")):
+            got = self.morning()
+        self.assertEqual([e["type"] for e in got], ["news", "brief"])
+        self.assertIn("1 tarixli iş", got[0]["text"])
+        self.store.put(brief="", own=False)
+        self.assertEqual(self.look(100), [])
+
+    def test_the_ready_sentences(self):
+        task = lambda days, title, **more: {"date": self.on(days), "title": title, "about": "saat 10:00", **more}
+        say = lambda *tasks, wrong=(), **k: brief.say({"today": self.today, "tasks": list(tasks), "wrong": list(wrong), "runs": []}, **k)
+        far = brief.name(self.on(4), self.today)[0]
+        self.assertEqual(say(task(0, "a", name="Bota bax"), task(1, "Zəng", note=True), task(4, "b"), task(4, "c"), task(4, "d"), hour=8),
+                         f"Sabahınız xeyir! Bu gün: Bota bax. Sabah: Zəng, saat 10:00. {far} günü: b; c və daha 1 iş. Birincidən başlayaq?")
+        self.assertEqual(say(wrong=[{"name": "Sayt", "text": "cavab vermir"}]), "Yaxın yeddi gündə tarixi yaxınlaşan iş yoxdur. Xidmətdə problem var: Sayt, cavab vermir.")
+        self.assertEqual(say(task(3, "x", end=True), hour=18), f"Axşamınız xeyir! {brief.name(self.on(3), self.today)[0]} günü: x bitir. Bununla başlayaq?")
+
+    def test_a_question_about_one_task_gets_that_task(self):
+        task = lambda days, title, name="": {"date": self.on(days), "title": title, "name": name, "about": ""}
+        got = {"today": self.today, "tasks": [task(1, "Weekly bot check", "Botun həftəlik yoxlaması"), task(2, "Python Hackathon")], "wrong": [], "runs": []}
+        about, day = self.chat.tools.about, brief.name(self.on(2), self.today)[0]
+        got["tasks"].append(task(3, "ctf.example.az"))
+        self.assertEqual(about(got, "ctf-də nə olacaq"), f"{brief.name(self.on(3), self.today)[0]} günü: ctf.example.az.")
+        got["tasks"].pop()
+        for said in ("hackathon nə vaxtdır?", "python hackathonu haqqında"):
+            self.assertEqual(about(got, said), f"{day} günü: Python Hackathon.")
+        for said in ("bu həftə nə işim var", "günün icmalı", "bu gun ne etmeliyem", "nədən başlayım", "hansı tarixlər yaxınlaşır?"):
+            self.assertEqual(about(got, said), f"Sabah: Botun həftəlik yoxlaması. {day} günü: Python Hackathon. Birincidən başlayaq?")
+        self.assertIn("tarixi yoxdur", about(got, "dərsim nə vaxtdır"))
+
+    def test_it_is_told_when_asked(self):
+        self.store.put(own=False)
+        self.lists(f"- [ ] **Hackathon**, due {self.on(2)}")
+        got = self.say("bu gün nə işim var", '@@ {"do":"day"}', "Hackathon var.")
+        self.assertEqual([e["type"] for e in got], ["me", "look", "text", "text", "brief", "end"])
+        self.assertIn("Hackathon", self.model.asked[-1])
+        self.assertEqual([e["type"] for e in self.say("sağ ol", "Buyurun.")], ["me", "text", "end"])
 
 
 del Base, ChatTest

@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
+import brief
 import build
 import local
 import memory
@@ -27,11 +28,12 @@ ROUNDS = 6  # looks in a row for one message
 KEPT = 600  # events the page can still ask for
 RECALL = 16  # earlier lines told to a newly started model
 COMMON = set("bu bir ve ile da de ki ne nedir nece niye kim hansi harda hara men sen siz biz mene sene menim senin sizin cox az gun indi var yox ucun haqqinda olar amma".split())  # say little about the matter
+GENERAL = ("heft", "gunu", "bugu", "saba", "isim", "isle", "isdi", "tari", "yaxi", "icma", "basl", "vaxt", "haca", "hans", "neler", "etme", "eliy", "gore", "goru", "qali", "lazi", "tapsir", "siyah", "plan", "mene", "deye", "ola", "son", "ele", "isi", "ayi", "nec")  # words of a question about the whole day
 NEAR = 0.3  # how alike two sentences are when a lesson is remembered, from 0 to 1
 TEXT = 14000  # characters of one file
 QUIET = 90  # seconds without a word from the model
 MONTHS = "yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr".split()
-LOOKS = {"find", "list", "read", "grep", "journal", "changes", "nexus", "agents"}
+LOOKS = {"day", "find", "list", "read", "grep", "journal", "changes", "nexus", "agents"}
 VIEWS = {"nexus", "audit", "files", "journal", "agents", "root", "home", "brain", "galaxy", "time", "memory"}
 KEEPS = {"remember", "remind", "forget"}
 HERE = 12  # seconds a page counts as looked at after it last said so
@@ -50,6 +52,7 @@ Səs yalnız Azərbaycan hərflərini oxuya bilir. Ona görə Azərbaycan dilind
 Sən bir iş görmək üçün ayrıca sətirdə @@ və JSON yazırsan. İstifadəçi bu sətirləri görmür.
 
 Baxmaq (nəticə sənə [nəticə] ilə qayıdır, sonra cavab verirsən; bu sətirdən sonra heç nə yazma, nəticəni gözlə):
+@@ {"do":"day"} günün icmalı: tapşırıq siyahılarında tarixi yaxın olan işlər, xatırlatmalar, bitmə tarixləri, problemlər, agentlərin son işləri. «Bu gün nə işim var?», «bu həftə nə var?» kimi sualda bu. Siyahı ekranda ayrıca görünür, sən ən vacib iki-üçünü öz sözlərinlə de
 @@ {"do":"find","what":"söz söz"} fayl və qovluq adlarında axtarır, ən yenilər əvvəldə
 @@ {"do":"list","path":"qovluq/yolu"} qovluğun içi ("" əsas qovluqdur)
 @@ {"do":"read","path":"fayl/yolu"} mətn faylını oxuyur
@@ -431,6 +434,33 @@ class Tools:
         state = {"ok": "işləyir", "warn": "diqqət", "bad": "problem", "none": "yoxlanmır"}
         return "\n".join(f"{n['name']}: {state[n['state']]}, {n['text']}" for n in got["nodes"]) or got["error"] or "Hələ yoxlanmayıb."
 
+    def today(self, now):
+        """What the day's brief is made of (brief.py)."""
+        read = lambda path: clean(self.text(path, 400_000) or "")
+        runs = [r for r in self.server.agents.past(2)["runs"] if (r["started"] or 0) >= now - 86400]
+        return brief.collect([f["p"] for f in self.files()], read, self.server.chat.memory.data["notes"], (self.server.nexus.data or {}).get("nodes", []), runs, now, self.server.chat.memory.data["ahead"])
+
+    def day(self, order):
+        for _ in range(24):  # a moment for the first picture of the services
+            got = self.server.nexus.now()
+            if got["nodes"] or not got.get("checking"):
+                break
+            time.sleep(0.25)
+        got = self.server.chat.named(self.today(time.time()))
+        self.server.chat.sheet = brief.sheet(got)
+        return brief.told(got) + (f"\nHazır cümlə: «{self.about(got, str(order.get('said', '')))}»" if self.server.chat.learns() else "")
+
+    @staticmethod
+    def about(got, said):
+        """The brief in ready sentences: all of it, or only the task that was asked about."""
+        asked = [w[:max(4, len(w) - 3)] if len(w) > 3 else rf"\b{w}\b" for w in words(said) if len(w) > 2 and w not in COMMON and not w.startswith(GENERAL)]
+        some = [t for t in got["tasks"] if any(re.search(w, fold(f"{t.get('name') or ''} {t['title']} {t['about']}")) for w in asked)]
+        if some and len(some) < len(got["tasks"]):
+            return brief.say({**got, "tasks": some, "wrong": []}, end=False)
+        if asked and not some and re.search(r"\bne vaxt|\bhacan|\bhansi gun", fold(said)):
+            return "Siyahılarda bunun yaxın yeddi gün üçün tarixi yoxdur. Yaxın işlər aşağıdadır."
+        return brief.say(got)
+
     def answer(self, run_id):
         """The end of what an agent said."""
         try:
@@ -499,6 +529,7 @@ class Chat:
         self.sent, self.seen, self.spoke = set(), 0, 0  # tasks followed here; when a page was last in front; when the person last wrote
         self.watch = None  # what lets it speak first (watch.py)
         self.notes = []  # what happened since the model was last asked
+        self.sheet = None  # the rows of a brief it has just looked at, shown under its words
         self.task = None  # the one card that waits for the person
         self.gate = threading.Lock()  # one question to the model at a time
         self.before()
@@ -700,7 +731,7 @@ class Chat:
             head += [self.lessons(text)] if self.memory.data["lessons"] else []
         head.append(("İstifadəçi (səslə): " if spoken else "İstifadəçi: ") + text)
         self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
-        ask, whole = "\n\n".join(h for h in head if h), ""
+        ask, whole, self.sheet = "\n\n".join(h for h in head if h), "", None
         for n in range(ROUNDS):
             reader, sounds, shown = Reader(), Sounds(sayings()), ""
             for piece in self.brain.ask(ask):
@@ -719,6 +750,8 @@ class Chat:
             ask = "\n\n".join(results)
             if whole and not whole.endswith("\n"):
                 whole += self.show(turn, "\n", "\n", whole)
+        if self.sheet:
+            self.tell("brief", turn, **self.sheet)
         self.keep(whole)
 
     def keep(self, whole):
@@ -750,16 +783,25 @@ class Chat:
         return out + ["[vəziyyət] " + "; ".join(now) + "".join(f"\n{n}" for n in notes)]
 
     # ---------- a word of its own ----------
-    def wonder(self, what, plain):
-        """Something happened: the model says it first, in its own words. `plain` is said when it cannot. False: not now."""
+    def named(self, got):
+        """The task lists may be written in English. The brain of this computer first names their tasks in Azerbaijani; the other one does it as it speaks."""
+        return {**got, "tasks": self.brain.names(got["tasks"])} if hasattr(self.brain, "names") else got
+
+    def wonder(self, what, plain, got=None):
+        """Something happened: the model says it first, in its own words. `plain` is said when it cannot. `got`: the day's brief, shown under them. False: not now."""
         with self.lock:
             turn = self.turn
             if self.busy or self.task or time.time() - self.spoke < 8 or not self.gate.acquire(blocking=False):
                 return False
         whole = ""
         try:
-            ask = "\n\n".join(self.head() + ["[hadisə] " + what])
-            for _ in range(3):
+            head = self.head()
+            got = got and self.named(got)
+            ask = "\n\n".join(head + ["[hadisə] " + what + (f"\n[icmal]\n{brief.told(got)}" if got else "")])
+            if got and self.learns():  # the days must be right: the program makes the sentences for the small model
+                whole = sound = brief.say(got, datetime.fromtimestamp(self.watch.clock()).hour)
+                self.notes.append(f"Sən ona günün icmalını dedin: {whole}")
+            for _ in range(0 if whole else 3):
                 reader, sounds = Reader(), Sounds(sayings())
                 parts = [sounds.feed(reader.feed(piece)) for piece in self.brain.ask(ask)]  # read to its end, also when the person began to write
                 parts.append(sounds.feed(reader.feed("", end=True), end=True))
@@ -776,6 +818,8 @@ class Chat:
             self.keep(whole)
         elif plain:
             self.news(plain)
+        if got:
+            self.tell("brief", **brief.sheet(got))
         return True
 
     # ---------- what the person does with the memory ----------
@@ -823,7 +867,7 @@ class Chat:
         try:
             if what in LOOKS:
                 self.tell("look", turn, what=what, about=str(order.get("what") or order.get("path") or "")[:80])
-                return say(getattr(tools, what)(order))
+                return say(getattr(tools, what)({**order, "said": text} if what == "day" else order))
             if what == "open":
                 place = tools.place(str(order.get("path", "")))
                 if place is None:

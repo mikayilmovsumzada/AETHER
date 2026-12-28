@@ -79,6 +79,21 @@ class LocalTest(ChatTest):
         asked = [b for b in self.engine.asked if "response_format" in b][n]
         return {s["properties"]["do"]["const"] for s in asked["response_format"]["json_schema"]["schema"]["anyOf"]}
 
+    def test_the_brief_names_english_tasks_and_its_sentence_is_given_ready(self):
+        rows = [{"title": "Weekly bot check", "about": "Next check 2027-01-01", "path": "TASKS.md", "date": "2027-01-01"},
+                {"title": "Bota bax", "about": "sabah", "path": "TASKS.md", "date": "2027-01-01"}, {"title": "The end", "about": "", "date": "2027-01-02"}]
+        self.engine.steps = [{"1": "Botun həftəlik yoxlaması."}]
+        self.brain.open("s")
+        for _ in range(2):
+            self.assertEqual([t["name"] for t in self.brain.names(rows)], ["Botun həftəlik yoxlaması", "", ""])
+        self.assertEqual(len(self.engine.asked), 1)  # asked once
+        for bad in ("cəfəng", {"1": "talk"}, {"1": "Weekly bot yoxlaması"}, {"1": "ad: bot | tarix"}):
+            self.engine.steps, self.brain.named = [bad], {}
+            self.assertEqual(self.brain.names(rows)[0]["name"], "")
+        before = len(self.engine.asked)
+        self.assertEqual("".join(self.brain.ask("[nəticə] day: siyahı\nHazır cümlə: «Bu gün: bot.»")), "Bu gün: bot.")
+        self.assertEqual((len(self.engine.asked), self.brain.turns[-1]["content"]), (before, "Bu gün: bot."))
+
     def test_the_step_is_taken_and_then_it_speaks(self):
         got = self.talk("yadda saxla: tünd fon", [{"want": "yadda saxlamaq", "do": "remember", "text": "Tünd fon istəyir"}], ['{"do": "talk"}\nYadda saxladım.'])
         self.assertEqual([e["text"].strip() for e in got if e["type"] in ("text", "memory")][-1], "Yadda saxladım: Tünd fon istəyir")

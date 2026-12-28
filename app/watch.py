@@ -1,12 +1,15 @@
-"""Lets IDENTITY speak first: a reminder's time, an agent that finished, a service that fell, a date that is near, a greeting.
+"""Lets IDENTITY speak first: the day's brief, a reminder's time, an agent that finished, a service that fell, a date that is near, a greeting.
 
 It only looks, every few seconds, and only while AETHER is open. What it saw goes to the conversation (chat.py): the model
 says it in its own words and may propose a step, but it cannot take one. Nothing is said while nobody has the page in front.
 """
+import ctypes
+import os
 import threading
 import time
 from datetime import date, datetime
 
+import brief
 from memory import moment
 
 STEP = 3  # seconds between two looks
@@ -14,11 +17,22 @@ AWAY = 6 * 3600  # after this long a greeting is due
 SERVICES = 900  # seconds between two looks at the services
 GAP, MOST = 45, 14  # seconds between two words of its own, and how many of them in one day
 MARKS = (1, 3, 7, 14)  # days before a date when it is said again
+IDLE = 120  # seconds without mouse or keyboard after which nobody is at the computer
+
+
+def idle():
+    """Seconds since the mouse or the keyboard was last used. Where it cannot be known, 0."""
+    if os.name != "nt":
+        return 0
+    last = (ctypes.c_uint * 2)(8, 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - last[1]) & 0xFFFFFFFF) / 1000
 
 
 class Watch:
-    def __init__(self, chat, server, clock=time.time):
-        self.chat, self.server, self.memory, self.clock = chat, server, chat.memory, clock
+    def __init__(self, chat, server, clock=time.time, idle=idle):
+        self.chat, self.server, self.memory, self.clock, self.idle = chat, server, chat.memory, clock, idle
         self.runs = None  # run -> status, as it was at the last look
         self.events = []  # (what the model is told, what is said without the model, when it was seen)
         self.greeted, self.came, self.spoke, self.count = False, 0, 0, [None, 0]
@@ -46,15 +60,15 @@ class Watch:
         for note in self.memory.due(now):  # said as written, also when its own words are switched off
             late = now - note["when"] > 600
             self.chat.news((f"Xatırlatma ({moment(note['when'])} üçün idi): " if late else "Xatırlatma: ") + note["text"])
-        met = self.memory.data["met"]
+        met, new = self.memory.data["met"], self.new(now)
         if not self.memory.data["own"]:
             self.events, self.greeted = [], True
-        elif not self.greeted:
-            if now - met < AWAY:
+        elif new or not self.greeted:
+            if not new and now - met < AWAY:
                 self.greeted = True
-            elif now - self.came >= 3 and (self.server.nexus.now()["nodes"] or now - self.came > 12):  # a moment for the services to answer
+            elif now - self.came >= 3 and self.idle() < IDLE and (self.server.nexus.now()["nodes"] or now - self.came > 12):  # a moment for the services to answer
                 self.services()
-                if self.speak(now, self.hello(now, met)):
+                if self.morning(now) if new else self.speak(now, self.hello(now, met)):
                     self.greeted = True
         elif self.events and now - self.spoke >= GAP and not self.speak(now, None) and now - self.events[0][2] > 90:
             self.chat.news("\n".join(e[1] for e in self.events))  # a card waits, or it is busy for long: said plainly
@@ -62,16 +76,31 @@ class Watch:
         if self.greeted and now - met > 300:
             self.memory.put(met=now)
 
-    def speak(self, now, hello):
+    def new(self, now):
+        """Whether the day's brief has not been said yet."""
+        t = datetime.fromtimestamp(now)
+        return t.hour >= brief.MORNING and self.memory.data["brief"] != str(t.date())
+
+    def morning(self, now):
+        """The first words of a day. The services in trouble and the near dates are in it, so they are not said again after it."""
+        got = self.chat.tools.today(now)
+        kept, self.events = self.events, []
+        if not self.speak(now, "Yeni gün başladı və istifadəçi AETHER-in qarşısındadır. Günün vaxtına uyğun salam ver, sonra ən yaxın və ən vacib iki-üç işi günü ilə, öz sözlərinlə Azərbaycan dilində de və hansından başlamağı bir sualla təklif et. Bu dəfə dörd cümləyə qədər ola bilər. Tam siyahı sözlərinin altında ekranda görünür.", brief.short(got), got):
+            self.events = kept + self.events
+            return False
+        self.memory.put(brief=str(date.fromtimestamp(now)), ahead=brief.ahead(got))
+        return True
+
+    def speak(self, now, hello, instead="", got=None):
         """One question to the model for everything that has gathered. False when it is not the moment."""
         events, today = list(self.events), date.fromtimestamp(now)
         if self.count[0] != today:
             self.count = [today, 0]
-        plain = "\n".join(e[1] for e in events)
-        if self.count[1] >= MOST:
+        plain = "\n".join([instead] * bool(instead) + [e[1] for e in events])
+        if self.count[1] >= MOST and not got:
             if plain:
                 self.chat.news(plain)
-        elif not self.chat.wonder("\n".join([hello] * bool(hello) + [e[0] for e in events]), plain):
+        elif not self.chat.wonder("\n".join([hello] * bool(hello) + [e[0] for e in events]), plain, got):
             return False
         else:
             self.count[1] += 1
