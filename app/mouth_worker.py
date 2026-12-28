@@ -14,7 +14,7 @@ os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", USE_HUB_KERNELS=
 
 RATE = 24000
 STEPS = 16  # 32 sounds the same and takes twice as long
-METAL = 0.45  # how strong the light metallic effect is, 0 to 1
+METAL = 0.6  # how strong the light metallic effect is, 0 to 1 (0.45 was too little for the user, 0.8 blurs words)
 LOUD = 0.11  # the same loudness for every sentence
 SAMPLE = "Salam, mən sizin köməkçinizəm. Bu gün fayllarınıza baxdım, hər şey qaydasındadır. İstəsəniz, birlikdə davam edək."
 
