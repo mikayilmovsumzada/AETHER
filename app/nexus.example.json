@@ -1,0 +1,15 @@
+{
+  "zones": [
+    {"id": "sites", "side": "left", "name": "İnternetdə"},
+    {"id": "here", "side": "right", "name": "Bu kompüterdə"},
+    {"id": "tasks", "side": "right", "name": "Planlanmış tapşırıqlar"},
+    {"id": "dates", "side": "right", "name": "Bitmə tarixləri"}
+  ],
+  "nodes": [
+    {"id": "site", "zone": "sites", "name": "example.com", "about": "Öz saytınızı yazın", "http": "https://example.com/", "open": "https://example.com/"},
+    {"id": "auditpulse", "zone": "here", "name": "AuditPulse", "about": "Fayl dəyişikliklərinin auditi", "http": "http://localhost:8088/", "view": "audit"},
+    {"id": "domain", "zone": "dates", "name": "Nümunə tarix", "about": "Domen, açar və ya abunənin bitmə tarixi", "until": "2030-01-01"}
+  ],
+  "links": [],
+  "hide_tasks": []
+}

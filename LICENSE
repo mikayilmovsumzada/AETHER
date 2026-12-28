@@ -1,0 +1,37 @@
+AETHER License (no modifications)
+
+Copyright (c) 2026 Mikayıl Movsumzadə. All rights reserved.
+
+This is not an open source license. The source code is public so that it can be
+read and the program can be used as it is.
+
+You may, free of charge:
+
+1. read the source code;
+2. download, build and run unmodified copies of the software;
+3. change its settings and the data it keeps, such as app/nexus.json and the
+   contents of the data folder. This does not count as modifying the software;
+4. share a link to the original repository.
+
+Without prior written permission from the copyright holder you may not:
+
+1. modify, adapt or translate the source code, or create derivative works of it;
+2. publish, distribute, sublicense or sell the software or any part of it,
+   whether modified or not;
+3. use its source code in other projects;
+4. remove or change this license or the copyright notice.
+
+Rights that the terms of the hosting service (for example GitHub) or the law
+give you, and which cannot be limited here, are not affected.
+
+Third-party parts keep their own licenses, see the "licenses" folder. This
+license does not limit your rights in them.
+
+The permission above ends if you break these terms.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -21,7 +21,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# Everyone's own list is nexus.json; without it the example is shown.
 CONFIG = Path(__file__).resolve().parent / "nexus.json"
+if not CONFIG.is_file():
+    CONFIG = CONFIG.with_name("nexus.example.json")
 TASK_FOLDER = "\\NexusWeb\\"
 OLD = 300  # seconds after which an open page causes a new look
 SOON = 14  # days before a date turns yellow

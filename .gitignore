@@ -11,3 +11,5 @@ data/
 .env*
 *.db
 .ai-context/private/
+# each person's own list of services
+app/nexus.json
