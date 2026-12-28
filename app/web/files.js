@@ -232,7 +232,7 @@ addEventListener("keydown", (e) => {
 // The map reloads the page when files change, but not in the middle of a choice.
 const hold = window.aetherHold;
 window.aetherHold = () => hold?.() || !panel.hidden && !!(plan || naming || moving || edit || picked.size);
-window.aetherFiles = { open, close, where, summary };
+window.aetherFiles = { open, close, where, summary, unsaved: () => dirty() || Object.keys(drafts).length > 0 };
 if (saved.open) open();
 }
 }

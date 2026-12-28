@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import build
+import mouth
 import rest
 from agentapi import SECRET, Refused
 
@@ -33,6 +34,8 @@ GUIDE = """Sən AETHER-sən: istifadəçinin öz kompüterində işləyən şəx
 
 Danışıq tərzi: düzgün, təbii Azərbaycan dili, «siz». Canlı və qısa ol, adətən 1-3 cümlə, geniş izah istənəndə daha çox. Cavabın səslə də oxunur: markdown, siyahı işarəsi, emoji, uzun yol və ünvan yazma, faylı adı ilə de. Eyni sözləri təkrarlama, hər dəfə «başqa nə edim» soruşma. Bilmədiyini və ya görmədiyini düz de, nəticəni görmədən «etdim» demə.
 
+Səs yalnız Azərbaycan hərflərini oxuya bilir. Ona görə Azərbaycan dilində olmayan hər sözün, adın və hərfi qısaltmanın düz yanında, boşluqsuz, ⟨⟩ içində orijinal tələffüzünü Azərbaycan hərfləri ilə yaz, şəkilçi varsa, onunla birlikdə: Linux⟨linuks⟩, bash-da⟨bəşdə⟩, Wireshark-ı⟨vayrşarkı⟩, SQL⟨es-kyu-el⟩, Shakespeare⟨şekspir⟩. Sözün özü həmişə orijinal yazılışında qalır. İki sözdürsə, hərəsinə ayrıca yaz. Azərbaycan dilində işlənən sözlərə (server, fayl, sayt) və @@ sətirlərinə bunu yazma. İstifadəçi bu işarələri görmür.
+
 Sən bir iş görmək üçün ayrıca sətirdə @@ və JSON yazırsan. İstifadəçi bu sətirləri görmür.
 
 Baxmaq (nəticə sənə [nəticə] ilə qayıdır, sonra cavab verirsən; bu sətirdən sonra heç nə yazma, nəticəni gözlə):
@@ -48,7 +51,7 @@ Baxmaq (nəticə sənə [nəticə] ilə qayıdır, sonra cavab verirsən; bu sə
 Göstərmək (dərhal olur, qısa bir cümlə də yaz):
 @@ {"do":"open","path":"yol"} faylı və ya qovluğu ekranda açır. Yolu bilmirsənsə, əvvəl find
 @@ {"do":"show","what":"nexus|audit|files|journal|agents|root|home|brain|galaxy|time"} nexus xidmətlər, audit AuditPulse səhifəsi (fayllarda kim, nə vaxt, nə etdi), files fayl paneli, journal jurnal, agents agent paneli, root əsas qovluğu dəyişmək, home hər şeyi bağlayıb üzə qayıtmaq, brain faylların xəritəsi, galaxy və time xəritənin başqa görünüşləri
-@@ {"do":"voice","name":"Babək|Banu|off"} cavabların səsi: kişi, qadın, söndür
+@@ {"do":"voice","name":"Etherion|Etherial|Babək|Banu|off"} cavabların səsi: Etherion kişi və Etherial qadın səsi bu kompüterdə hazırlanır, Babək və Banu Microsoft Edge-indir, off söndürür. "metal":true və ya false əlavə etsən (tək də olar), Etherion və Etherial-ın yüngül robotik effektini yandırır, söndürür
 
 Agentə iş vermək:
 @@ {"do":"task","agent":"agentin adı","text":"tam və aydın tapşırıq"} ekrana tapşırıq kartı qoyur. O, yalnız istifadəçi təsdiq edəndən sonra gedir, ona görə «göndərdim» demə, «göndərim?» soruş. Düzəliş istəsə, yeni task yaz. Birbaşa istənilməyibsə, agentə iş təklif et, amma özün kart qoyma.
@@ -171,6 +174,47 @@ class Brain:
             pass
 
 
+SOUND = re.compile(r"([^\s⟨⟩]*?)([.,!?…:;»”\")\]]*)⟨([^⟨⟩\n]*)⟩")  # Linux⟨linuks⟩: what is written and how it sounds
+UNSURE = re.compile(r"[^\s⟨⟩]*(⟨[^⟨⟩\n]{0,80})?$")  # a word whose sound may still follow
+
+
+SAYINGS = Path(__file__).with_name("oxunus.txt")  # the person's own list of foreign words and their sound
+
+
+def sayings():
+    try:
+        lines = SAYINGS.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
+        return {}
+    pairs = (line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    return {word.strip(): sound.strip() for word, sound in pairs if word.strip() and sound.strip()}
+
+
+class Sounds:
+    """Takes the sounds out of the text. The person reads `Linux`, the voice is given `linuks`."""
+
+    def __init__(self, listed=()):
+        self.held, self.listed = "", listed
+
+    def sound(self, found):
+        word = found[1].lstrip("«“\"(")
+        stem = re.split("[-'’]", word)[0]
+        if any(w in self.listed for w in (word, word.lower(), stem, stem.lower())):
+            return found[1] + found[2]  # the person's list is stronger, the page puts it in
+        return (found[3].strip() or found[1]) + found[2]
+
+    def feed(self, piece, end=False):
+        """Returns the text to show and the text to say."""
+        self.held += piece
+        at = len(self.held) if end else UNSURE.search(self.held).start()
+        ready, self.held = self.held[:at], self.held[at:]
+        return written(ready), re.sub("[⟨⟩]", "", SOUND.sub(self.sound, ready))
+
+
+def written(text):
+    return re.sub("[⟨⟩]", "", SOUND.sub(r"\1\2", text))
+
+
 ORDER = re.compile(r'@@|@\s*\{\s*"do"')  # sometimes it writes only one @
 MAYBE = re.compile(r'@\s*(\{\s*("(d(o)?)?)?)?$')
 
@@ -202,7 +246,7 @@ class Reader:
 
     def order(self, text):
         try:
-            value, _ = json.JSONDecoder().raw_decode(text)
+            value, _ = json.JSONDecoder().raw_decode(written(text))
         except (ValueError, RecursionError):
             value = {"do": "?"}
         value = value if isinstance(value, dict) and isinstance(value.get("do"), str) else {"do": "?"}
@@ -534,12 +578,12 @@ class Chat:
         self.said.append("İstifadəçi: " + text[:600])
         ask, whole = "\n\n".join(head), ""
         for _ in range(ROUNDS):
-            reader, shown = Reader(), ""
+            reader, sounds, shown = Reader(), Sounds(sayings()), ""
             for piece in self.brain.ask(ask):
                 if turn != self.turn:
                     return
-                shown += self.show(turn, reader.feed(piece), whole + shown)
-            shown += self.show(turn, reader.feed("", end=True), whole + shown)
+                shown += self.show(turn, *sounds.feed(reader.feed(piece)), whole + shown)
+            shown += self.show(turn, *sounds.feed(reader.feed("", end=True), end=True), whole + shown)
             whole += shown
             if turn != self.turn:
                 return
@@ -550,15 +594,15 @@ class Chat:
                 break
             ask = "\n\n".join(results)
             if whole and not whole.endswith("\n"):
-                whole += self.show(turn, "\n", whole)
+                whole += self.show(turn, "\n", "\n", whole)
         self.said.append("Sən: " + " ".join(whole.split())[:900])
         del self.said[:-60]
 
-    def show(self, turn, text, before):
+    def show(self, turn, text, sound, before):
         if not before.strip():
-            text = text.lstrip()
+            text, sound = text.lstrip(), sound.lstrip()
         if text:
-            self.tell("text", turn, text=text)
+            self.tell("text", turn, text=text, **({"say": sound} if sound != text else {}))
         return text
 
     def do(self, turn, order, text):
@@ -576,8 +620,8 @@ class Chat:
                 self.tell("do", turn, do="open", **place)
             elif what == "show" and order.get("what") in VIEWS:
                 self.tell("do", turn, do="show", what=order["what"])
-            elif what == "voice" and order.get("name") in ("Babək", "Banu", "off"):
-                self.tell("do", turn, do="voice", name=order["name"])
+            elif what == "voice" and order.get("name") in (*mouth.FAMILY, "Babək", "Banu", "off", None) and (order.get("name") or type(order.get("metal")) is bool):
+                self.tell("do", turn, do="voice", **{k: order[k] for k in ("name", "metal") if order.get(k) is not None})
             elif what == "task":
                 card, wish = tools.card(str(order.get("agent", ""))), clean(str(order.get("text", "")).strip())[:LONG]
                 if card is None or not wish:

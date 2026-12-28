@@ -12,7 +12,17 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   Söhbət diskə yazılmır, server bağlananda itir.
 - `ear.py`, `ear_worker.py`, `web/voice.js` — səs. Mikrofon səhifədə cümlələrə bölünür, bu kompüterdəki faster-whisper mətnə çevirir, səs
   saxlanmır. Model `data/ear/model` (hasan0v/whisper-turbo-az-ct2, Apache-2.0), videokart kitabxanası `data/ear/cuda` (nvidia-cublas-cu12 12.9.2.10);
-  bunlar Git-də yoxdur. Kart olmasa prosessorda, model olmasa ümumi `small` ilə işləyir. Oxuyan səslər Edge-dəndir (Babək, Banu), ona görə pəncərə əvvəlcə Edge-də açılır.
+  bunlar Git-də yoxdur. Kart olmasa prosessorda, model olmasa ümumi `small` ilə işləyir. Oxuyan səslər: `mouth.py`.
+- `window/AETHER.cs` — `AETHER.exe`: WebView2 ilə öz pəncərəsi. `server.py`-ni konsolsuz açır (`AETHER_TOKEN`, `AETHER_WINDOW`), pəncərə bağlananda server də
+  bağlanır (`follow`). İkinci açılış birinci pəncərəni önə gətirir. Mikrofon yalnız bu səhifəyə açıqdır, kənar keçidlər istifadəçinin brauzerində açılır.
+  `window/build.py` onu Windows-un `csc.exe`-si ilə qurur (C# 5). `AETHER.exe` və `window/lib` (Microsoft-un DLL-ləri) Git-də yoxdur.
+  Pəncərənin yaddaşı `%LOCALAPPDATA%\AETHER\window`-dadır.
+- `mouth.py`, `mouth_worker.py` — Etherion və Etherial (aşağıda «Lokal səslər»). Cümlə `/api/mouth`-a gedir, WAV qayıdır; biri oxunanda növbətisi hazırlanır. Rəqəmləri
+  `numerals.py` sözə çevirir. Proses səs lazım olanda açılır, 10 dəqiqə səssizlikdən sonra bağlanır və videokartı boşaldır. Test: `app.test_mouth`.
+- `speaker.py` — Edge ehtiyatı. WebView2-də Azərbaycan səsi yoxdur, ona görə görünməyən Edge `/speaker` səhifəsini açıb oxuyur və hər sözü xəbər verir (`/api/speaker`),
+  dodaqlar ona görə tərpənir. 5 dəqiqə səssizlikdən sonra bağlanır. Test: `app.test_speaker`.
+- `oxunus.txt` — xarici sözlərin oxunuşu (istifadəçi də əlavə edir), səhifəyə `aetherSayings` kimi düşür, şəkilçini `voice.js` özü qoşur. Siyahıda olmayan sözün
+  oxunuşunu model `⟨⟩` içində yazır, `chat.Sounds` onu mətndən ayırır: `text` ekrana, `say` səsə. Siyahı modeldən üstündür.
 - `agentapi.py` + `web/agents.js` — agent paneli (M2): agent, model, effort, qovluq seçimi, canlı cavab, dayandırma. Oxuma və yazma rejimi.
   Yazmada sorğulara `POST /api/approve` cavab verir; qərarlar jurnala düşür, dəyişikliyin mətni yox.
   Jurnal `data/journal.jsonl`-dədir (tapşırığın ilk sətri, model, nəticə, token sayı; cavab saxlanmır). `POST` yalnız bu səhifədən qəbul olunur.
@@ -41,4 +51,27 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `nexus.py` + `nexus.json` + `web/nexus.js` — NEXUS (M3): xidmətlərin siyahısı `nexus.json`-dadır, server onları yalnız yoxlayır
   (sayt, port, Windows tapşırığı, bitmə tarixi, `worker`: Cloudflare Worker-in son işləməsi istifadəçinin öz `cf` girişi ilə, `log`: son mesaj). Səhifə açıq olanda 5 dəqiqədən bir təzələnir (`/api/nexus`). Token oxunmur.
 - `test_server.py` — `python -B -m unittest app.test_server`.
-- Xəritə `cortex/`-dandır; səhifə yaddaşda qurulur, diskə yazılmır. İşə salmaq: `../AETHER.bat`.
+- Xəritə `cortex/`-dandır; səhifə yaddaşda qurulur, diskə yazılmır. İşə salmaq: `../AETHER.exe`, ehtiyat yol `../AETHER.bat` (Edge).
+
+## Lokal səslər
+
+Hamısı Git-dən kənarda, `~/.aether/voice` qovluğundadır: `env` (öz Python-u), `model` və `voices` (hər səs bir `.pt` faylıdır, adı fayl adıdır).
+
+```powershell
+python -m venv "$HOME\.aether\voice\env"
+& "$HOME\.aether\voice\env\Scripts\python.exe" -m pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128 --extra-index-url https://download.pytorch.org/whl/cu128
+& "$HOME\.aether\voice\env\Scripts\python.exe" -m pip install omnivoice==0.2.1
+```
+
+`model` qovluğuna [LocalDoc/omnivoice-azerbaijani](https://huggingface.co/LocalDoc/omnivoice-azerbaijani) faylları, `model/audio_tokenizer` qovluğuna
+[k2-fsa/OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) reposunun `audio_tokenizer` qovluğu qoyulur. Modelin lisenziyası CC BY-NC 4.0-dır: kommersiya işində istifadə etmək olmaz.
+
+Səslər modelin özündən təsvirlə yaradılıb, heç kimin səsinin surəti deyil:
+
+```powershell
+$p = "$HOME\.aether\voice"
+& "$p\env\Scripts\python.exe" app\mouth_worker.py $p make "Etherion 1.0" "male, middle-aged, very low pitch" 13
+& "$p\env\Scripts\python.exe" app\mouth_worker.py $p make "Etherial 1.0" "female, young adult, low pitch" 2
+```
+
+Yeni versiya köhnəni əvəz etmir: `Etherion 1.1.pt` siyahıda 1.0-ın yanına düşür. Robotik effektin gücü `mouth_worker.py`-da `METAL`-dır.

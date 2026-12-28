@@ -1,0 +1,122 @@
+"""The process behind mouth.py, run by the voice's own Python: one line of JSON comes in, a line and a WAV file go out.
+
+`python mouth_worker.py <home>` serves. `python mouth_worker.py <home> make "Etherion 1.1" "male, low pitch" 13` makes a new voice.
+"""
+import io
+import json
+import os
+import sys
+import wave
+from pathlib import Path
+
+# Everything is on the disk already: nothing is asked from the internet, no extra code is fetched.
+os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", USE_HUB_KERNELS="0", HF_HUB_DISABLE_TELEMETRY="1", PYTHONUTF8="1")
+
+RATE = 24000
+STEPS = 16  # 32 sounds the same and takes twice as long
+METAL = 0.45  # how strong the light metallic effect is, 0 to 1
+LOUD = 0.11  # the same loudness for every sentence
+SAMPLE = "Salam, mən sizin köməkçinizəm. Bu gün fayllarınıza baxdım, hər şey qaydasındadır. İstəsəniz, birlikdə davam edək."
+
+
+def metal(y, k=METAL):
+    """A lower double under the voice, a short metal tube, a slow tremble and a small steel room."""
+    import librosa
+    import numpy as np
+    from scipy.signal import butter, fftconvolve, lfilter, sosfilt
+    n = len(y)
+    low = librosa.effects.pitch_shift(y, sr=RATE, n_steps=-5, n_fft=1024)[:n]
+    x = y + 0.55 * k * np.pad(low, (0, n - len(low)))
+
+    def tube(ms, g):
+        back = np.zeros(int(RATE * ms / 1000) + 1)
+        back[0], back[-1] = 1, -g
+        return lfilter([1], back, x) * (1 - g)
+
+    x = (1 - 0.55 * k) * x + 1.1 * k * (0.5 * tube(3.7, 0.62) + 0.5 * tube(5.9, 0.55))
+    x = (1 - 0.35 * k) * x + 0.5 * k * x * np.sin(2 * np.pi * 52 * np.arange(n) / RATE)
+    m = int(RATE * 0.16)
+    room = sosfilt(butter(2, [900, 6500], "band", fs=RATE, output="sos"), np.random.default_rng(7).standard_normal(m) * np.exp(-np.arange(m) / (RATE * 0.035)))
+    return x + 0.28 * k * fftconvolve(x, room / np.sqrt((room ** 2).sum()))[:n]
+
+
+def level(x):
+    """Brings the spoken part to one loudness and rounds the peaks off."""
+    import numpy as np
+    x = np.nan_to_num(np.asarray(x, np.float64))
+    loud = np.abs(x) > 0.1 * max(1e-6, np.abs(x).max())
+    x = x * LOUD / max(1e-6, float(np.sqrt(np.mean(x[loud] ** 2))) if loud.any() else 1)
+    return np.tanh(x * 1.2) / 1.2
+
+
+def wav(x):
+    import numpy as np
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+class Voice:
+    def __init__(self, home):
+        import torch
+        from omnivoice import OmniVoice
+        if not torch.cuda.is_available():
+            raise RuntimeError("no graphics card")  # the processor would need longer than the sentence lasts
+        self.torch, self.home, self.known = torch, Path(home), {}
+        self.model = OmniVoice.from_pretrained(str(self.home / "model"), device_map="cuda:0", dtype=torch.float16)
+
+    def prompt(self, name):
+        from omnivoice.models.omnivoice import VoiceClonePrompt
+        path = self.home / "voices" / f"{name}.pt"
+        key = name, path.stat().st_mtime_ns
+        if key not in self.known:
+            self.known = {**self.known, key: VoiceClonePrompt.load(str(path))}
+        return self.known[key]
+
+    def say(self, text, name, effect):
+        self.torch.manual_seed(7)  # the same sentence always sounds the same
+        sound = self.model.generate(text=text, voice_clone_prompt=self.prompt(name), language="az", num_step=STEPS)[0]
+        return wav(level(metal(sound) if effect else sound))
+
+    def make(self, name, about, seed):
+        import soundfile
+        self.torch.manual_seed(seed)
+        path = self.home / "voices" / f"{name}.wav"
+        path.parent.mkdir(exist_ok=True)
+        soundfile.write(path, self.model.generate(text=SAMPLE, instruct=about, language="az", num_step=32)[0], RATE)
+        self.model.create_voice_clone_prompt(ref_audio=str(path), ref_text=SAMPLE).save(str(path.with_suffix(".pt")))
+
+
+def main():
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)  # nothing a library prints may get between the answers
+    if sys.platform == "win32":
+        import msvcrt
+        msvcrt.setmode(out.fileno(), os.O_BINARY)
+    try:
+        voice = Voice(sys.argv[1])
+        for path in sorted((Path(sys.argv[1]) / "voices").glob("*.pt"))[:1]:
+            voice.say("Salam.", path.stem, True)  # the first sentence is slow, so it is this one
+    except Exception:
+        voice = None
+    for line in sys.stdin.buffer:
+        try:
+            order, sound, answer = json.loads(line), b"", {"error": "missing"}
+            if voice:
+                sound = voice.say(order["text"], order["voice"], order["metal"])
+                answer = {"size": len(sound)}
+        except Exception:
+            sound, answer = b"", {"error": "failed"}
+        out.write(json.dumps(answer).encode() + b"\n" + sound)
+        out.flush()
+
+
+if __name__ == "__main__":
+    if sys.argv[2:3] == ["make"]:
+        Voice(sys.argv[1]).make(sys.argv[3], sys.argv[4], int(sys.argv[5]))
+    else:
+        main()

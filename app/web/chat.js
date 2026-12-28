@@ -15,10 +15,10 @@ const box = el("section"); box.id = "talk"; box.hidden = true; box.setAttribute(
 const top = el("header"), shut = el("button", "", "✕"), log = el("div"); log.id = "t-log"; log.setAttribute("role", "log"); log.setAttribute("aria-live", "polite"); log.tabIndex = 0;
 shut.type = "button"; shut.setAttribute("aria-label", "Söhbəti yığ"); top.append(el("span", "", "Söhbət"), shut); box.append(top, log); U.bar.prepend(box);
 const icon = (d) => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const past = el("button"), loud = el("button"), mic = el("button");
-past.innerHTML = icon('<path d="M4 5h16v11H9l-5 4z"/>'); loud.innerHTML = icon('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>'); mic.innerHTML = icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>');
-for (const [b, id, name] of [[past, "t-past", "Söhbəti göstər"], [loud, "t-loud", "Cavabları səslə oxu"], [mic, "t-mic", "Səslə danış"]]) { b.type = "button"; b.id = id; b.title = name; b.setAttribute("aria-label", name); U.bar.querySelector("label").after(b); }
-const row = el("div", "line"); U.bar.append(row); row.append(U.bar.querySelector("label"), past, loud, mic);
+const past = el("button"), loud = el("button"), pick = el("button"), mic = el("button");
+pick.innerHTML = icon('<path d="M8 14.5l4-4 4 4"/>'); past.innerHTML = icon('<path d="M4 5h16v11H9l-5 4z"/>'); loud.innerHTML = icon('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>'); mic.innerHTML = icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>');
+for (const [b, id, name] of [[past, "t-past", "Söhbəti göstər"], [loud, "t-loud", "Cavabları səslə oxu"], [pick, "t-pick", "Səsi seç"], [mic, "t-mic", "Səslə danış"]]) { b.type = "button"; b.id = id; b.title = name; b.setAttribute("aria-label", name); U.bar.querySelector("label").after(b); }
+const row = el("div", "line"); U.bar.append(row); row.append(U.bar.querySelector("label"), past, loud, pick, mic);
 
 let loading = -1e9, after = 0, busy = false, mine = false, aloud = false, bubble = null, cards = new Map(), timer = 0, touched = 0, first = true, failed = 0;
 const open = (on) => { box.hidden = !on; document.body.classList.toggle("talk", on); past.setAttribute("aria-pressed", on); if (on) { U.say(""); log.scrollTop = 1e9; } };
@@ -39,15 +39,15 @@ const face = () => {
   const near = busy || V.speaking || V.listening || V.hearing;
   if (near) H?.face(true); else calm = setTimeout(() => H?.face(false), 3500);
   mic.setAttribute("aria-pressed", V.listening); loud.setAttribute("aria-pressed", V.on);
-  U.input.placeholder = V.listening ? (V.hearing ? (performance.now() - loading < 20000 ? "Səs tanıma ilk dəfə yüklənir, bir neçə saniyə…" : "Dediyinizi yazıram…") : V.speaking || busy ? "" : "Danışın, dinləyirəm…") : "Yazın: sual, tapşırıq, nə istəyirsiniz";
+  U.input.placeholder = V.listening ? (V.hearing ? (performance.now() - loading < 45000 ? "Səs tanıma yüklənir, bu yarım dəqiqəyə qədər çəkə bilər…" : "Dediyinizi yazıram…") : V.speaking || busy ? "" : "Danışın, dinləyirəm…") : "Yazın: sual, tapşırıq, nə istəyirsiniz";
 };
-U.input.addEventListener("focus", () => { api("chat?after=" + after).catch(() => {}); warm(); });
+U.input.addEventListener("focus", () => { api("chat?after=" + after).catch(() => {}); warm(); if (V.on) V.ready(); });
 let warmed = 0;
 const warm = () => { if (performance.now() - warmed > 60000 || !warmed) { warmed = performance.now(); api("warm", {}).catch(() => {}); } };
 
 /* ---------- what it shows ---------- */
 const act = (e) => {
-  if (e.do === "voice") { if (e.name === "off") V.on = false; else { V.name = e.name; speaker(true); } return; }
+  if (e.do === "voice") { if (e.metal != null) V.metal = e.metal; if (e.name === "off") V.on = false; else { if (e.name) V.name = e.name; speaker(true); } return; }
   if (e.do === "open") {
     if (window.aetherNexus?.isOpen) window.aetherNexus.close(); window.aetherAudit?.close();
     window.aetherFiles?.close?.(); window.aetherAgents?.close?.();
@@ -67,7 +67,7 @@ const card = (e) => {
 const event = (e, live) => {
   const here = live && mine; // what another window asked for is only written here
   if (e.type === "me") { bubble = null; line("me", e.text); }
-  else if (e.type === "text") { if (!bubble) bubble = line("said", ""); const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60; bubble.textContent += e.text; if (near) log.scrollTop = 1e9; if (here) { if (aloud) V.speak(e.text); else H?.more(e.text); } }
+  else if (e.type === "text") { if (!bubble) bubble = line("said", ""); const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60; bubble.textContent += e.text; if (near) log.scrollTop = 1e9; if (here) { if (aloud) V.speak(e.say ?? e.text); else H?.more(e.text); } }
   else if (e.type === "look") { bubble = null; line("step", LOOKS[e.what] + (e.about ? `: ${e.about}` : "")); if (here && aloud) V.flush(); }
   else if (e.type === "do") { if (here) act(e); }
   else if (e.type === "task") { card(e); bubble = null; if (live) open(true); }
@@ -79,7 +79,7 @@ const event = (e, live) => {
 
 /* ---------- asking the server ---------- */
 const soon = (ms) => { clearTimeout(timer); timer = setTimeout(poll, ms); };
-let asking = false, sent = 0; // an answer asked for before the last message knows nothing of it
+let asking = false, giving = false, sent = 0; // an answer asked for before the last message knows nothing of it
 const poll = async () => {
   if (asking) return soon(80);
   asking = true; const before = sent;
@@ -89,7 +89,7 @@ const poll = async () => {
     for (const e of got.events) { after = e.seq; event(e, live); }
     if (first) { first = false; for (const [id, foot] of cards) if (id !== got.task && foot.querySelector("button")) foot.replaceChildren(el("small", "", "Artıq gözləmir.")); past.hidden = !log.childElementCount; }
     if (got.events.length) { past.hidden = false; touched = performance.now(); }
-    if (before !== sent) { soon(0); return; }
+    if (before !== sent || giving) { soon(giving ? 80 : 0); return; }
     if (busy !== got.busy || got.events.length) { busy = got.busy; face(); }
   } catch { failed++; if (busy) { busy = false; mine = false; line("bad", "Server cavab vermədi. AETHER-i yenidən açın."); face(); } }
   finally { asking = false; }
@@ -105,32 +105,59 @@ const screen = () => {
 };
 // A message for the model. Returns false when it could not be given.
 const send = async (text, spoken = false) => {
-  open(true); V.hush(); aloud = spoken || V.on; mine = true; busy = true; sent++; bubble = null; face();
+  open(true); V.hush(); aloud = spoken || V.on; mine = true; busy = giving = true; sent++; bubble = null; face();
   if (aloud && !(await V.ready())) { aloud = false; edge(); }
   try { await api("chat", { text, screen: screen(), spoken }); sent++; busy = true; touched = performance.now(); soon(60); return true; }
   catch (e) { mine = false; busy = false; line("bad", e.message); face(); soon(200); return false; }
+  finally { giving = false; }
 };
 
 /* ---------- voice ---------- */
 let told = false;
 const edge = () => {
   if (told) return; told = true; open(true);
-  const p = line("note", "Bu pəncərədə Azərbaycan səsi yoxdur, o yalnız Edge-dədir. "), b = el("button", "", "Edge-də aç"); b.type = "button"; p.append(b);
+  const p = line("note", "Azərbaycan səsi açılmadı: Microsoft Edge və internet lazımdır. "), b = el("button", "", "Edge-də aç"); b.type = "button"; p.append(b);
   b.onclick = async () => { try { await api("edge", {}); p.textContent = "Edge pəncərəsi açıldı."; } catch (x) { p.textContent = x.message; } };
 };
-const inform = () => { if (V.told) return; V.told = true; note("Mikrofondan gələn səs yalnız bu kompüterdə mətnə çevrilir və saxlanmır. Həmin mətn Claude-a gedir, cavabın mətni isə oxunmaq üçün Microsoft-a."); };
-const speaker = async (on) => { if (on) { inform(); if (!(await V.ready())) { edge(); return; } } V.on = on; face(); };
+const inform = () => { if (V.told) return; V.told = true; note("Mikrofondan gələn səs yalnız bu kompüterdə mətnə çevrilir və saxlanmır. Həmin mətn Claude-a gedir. " + (V.local() ? "Cavabı da bu kompüterdəki səs oxuyur." : "Cavabın mətni isə oxunmaq üçün Microsoft-a gedir.")); };
+const speaker = async (on) => { if (on) { const ok = await V.ready(); inform(); if (!ok) { edge(); return; } } V.on = on; face(); };
 loud.onclick = () => speaker(!V.on);
+// Which voice speaks. A chosen one says its name at once.
+const menu = el("div", "panel ui"); menu.id = "voices"; menu.hidden = true; menu.setAttribute("role", "dialog"); menu.setAttribute("aria-label", "Səs"); document.body.append(menu);
+const shutMenu = (back) => { if (menu.hidden) return; menu.hidden = true; pick.setAttribute("aria-expanded", "false"); if (back) pick.focus(); };
+const HELLO = { Etherion: "Salam, mən Etherion.", Etherial: "Salam, mən Etherial.", Babək: "Salam, mən Babək.", Banu: "Salam, mən Banu." };
+const hello = async () => { V.hush(); if (await V.ready()) { V.speak(HELLO[V.name.split(" ")[0]] || "Salam."); V.flush(); } else edge(); };
+const drawMenu = async () => {
+  const all = await V.voices(), near = all.some((v) => v.own); menu.replaceChildren(el("b", "title", "Səs"));
+  all.forEach((v) => {
+    const b = el("button", "folder"), what = /^Etheri(on|al)/.exec(v.name); b.type = "button"; b.setAttribute("aria-pressed", v.on);
+    b.append(el("b", "", v.name), el("small", "", (what ? (what[1] === "on" ? "kişi" : "qadın") : v.name === "Banu" ? "qadın" : v.name === "Babək" ? "kişi" : "") + (v.own ? ", bu kompüterdə" : ", Microsoft Edge, internetlə")));
+    b.onclick = async () => { V.name = v.name; const at = [...menu.children].indexOf(b); hello(); await drawMenu(); menu.children[at]?.focus(); }; menu.append(b);
+  });
+  if (near) {
+    const metal = el("label", "check"), box = el("input"); box.type = "checkbox"; box.checked = V.metal; box.disabled = !V.local(); metal.append(box, el("span", "", "Robotik effekt")); menu.append(metal);
+    box.onchange = () => { V.metal = box.checked; hello(); };
+  } else menu.append(el("p", "", "Etherion və Etherial bu kompüterdə tapılmadı və ya videokart onları aça bilmədi."));
+};
+pick.setAttribute("aria-haspopup", "dialog"); pick.setAttribute("aria-expanded", "false");
+pick.onclick = async () => {
+  if (!menu.hidden) { shutMenu(); return; }
+  await drawMenu(); const r = pick.getBoundingClientRect(); menu.style.right = Math.max(12, innerWidth - r.right - 60) + "px"; menu.style.bottom = innerHeight - r.top + 12 + "px";
+  menu.hidden = false; pick.setAttribute("aria-expanded", "true"); menu.querySelector("[aria-pressed=true]")?.focus();
+};
+document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target) && !pick.contains(e.target)) shutMenu(); }, true);
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.stopImmediatePropagation(); shutMenu(true); } }, true);
+if (V.on) V.ready(); // the first sentence should not wait for the model
 mic.onclick = async () => {
   if (V.speaking || busy && V.listening) { stop(); return; }
   if (V.listening) { V.listen(false); return; }
-  inform(); warm(); ear(); await V.listen(true); face();
+  warm(); ear(); V.ready().then(inform); await V.listen(true); face(); // the voice also needs a moment
 };
 // The recogniser needs some seconds to load, so it begins when the pointer comes near the button.
 const ear = () => api("ear", {}).then((r) => { if (r.cold) loading = performance.now(); }).catch(() => {});
 mic.addEventListener("pointerenter", ear); mic.addEventListener("focus", ear);
 V.held = () => busy; V.change = (why) => { if (why) note(why); face(); };
-V.problem = () => { note("Səsi oxumaq alınmadı: Edge-in səsləri internet istəyir. Cavab yuxarıda yazılıb."); };
+V.problem = () => { note("Səsi oxumaq alınmadı. Cavab yuxarıda yazılıb."); };
 const ENOUGH = /^(dayan|besdi|besdir|sus|stop|mikrofonu sondur|sagol besdir)$/;
 V.heard = (text) => { if (ENOUGH.test(window.aetherCommands.fold(text).replace(/[^a-z ]/g, "").trim())) { V.hush(); V.listen(false); return; } U.submit(text, true); };
 setInterval(() => { if (V.listening) mic.style.setProperty("--level", V.level.toFixed(2)); }, 90);

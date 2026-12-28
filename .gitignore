@@ -13,3 +13,7 @@ data/
 .ai-context/private/
 # each person's own list of services
 app/nexus.json
+# the program itself is built here (app/window/build.py); Microsoft's files are not ours to publish
+/AETHER.exe
+app/window/lib/
+app/window/AETHER.new.exe

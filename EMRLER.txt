@@ -2,12 +2,19 @@
 (PowerShell-də, AETHER qovluğunda işlədilir)
 
 İŞƏ SALMAQ
-  .\AETHER.bat
-      AETHER-i açır (Edge pəncərəsi, çünki Azərbaycan səsi yalnız ondadır; Edge yoxdursa, Chrome). Qara pəncərəni bağlayanda dayanır.
-  .\AETHER.bat --root "C:\Users\user\Desktop\NexusWeb"
+  Masaüstündəki və ya Start menyusundakı AETHER ikonuna basın. İkinci dəfə bassanız, açıq pəncərə önə gəlir.
+  Pəncərəni bağlayanda proqram tam dayanır. Agent işləyirsə və ya redaktorda saxlanmamış mətn varsa, əvvəl soruşur.
+  F11 bütün ekran, Ctrl və + / - / 0 yazının ölçüsü, F5 səhifəni təzələyir.
+  .\AETHER.exe --root "C:\Users\user\Desktop\NexusWeb"
       İş qovluğunu yalnız bu dəfə dəyişir. Daimi dəyişmək üçün app-da AETHER yazısının altında «dəyiş» basın.
+  .\AETHER.bat
+      Ehtiyat yol: AETHER-i qara pəncərə ilə Edge-də açır. App açıq olanda işləmir, ikisindən biri.
   .\AETHER.bat --no-open
       Pəncərə açmır, yalnız ünvanı yazır.
+  python app\window\build.py
+      AETHER.exe-ni yenidən qurur (yalnız app\window dəyişəndə lazımdır, əvvəl AETHER-i bağlayın).
+  .\app\window\shortcuts.ps1
+      Masaüstü və Start menyusu ikonlarını yenidən yaradır (qovluğun yeri dəyişsə).
 
 BAŞ VƏ BEYİN
   başa klik     beyni yandırır (fayllar və qovluqlar görünür)
@@ -24,7 +31,6 @@ FAYLLARI UZANTIYA GÖRƏ SEÇMƏK
 
 AETHER YENİLƏNƏNDƏ
   Yuxarıda «AETHER yenilənib» yazısı çıxır: «Yenidən başlat» basın.
-  Tam bağlamaq üçün AETHER adlı qara pəncərəni bağlayın. Yalnız app pəncərəsini bağlasanız, proqram arxada işləməyə davam edir.
 
 SÖHBƏT (başın altındakı sətir)
   İstədiyiniz kimi yazın: sual, söhbət, «dünənki linux karuselini göstər», «saytlarım işləyir?», «karusel agentinə de, …».
@@ -32,13 +38,17 @@ SÖHBƏT (başın altındakı sətir)
   Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Yazdığınız Claude-a gedir və Claude limitindən işləyir.
   Söhbət diskə yazılmır: AETHER bağlananda silinir. Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
 
-SƏSLƏ DANIŞMAQ (Edge pəncərəsində)
+SƏSLƏ DANIŞMAQ (cavabı bu kompüterdəki Etherion və ya Etherial oxuyur)
   Mikrofon düyməsini bir dəfə basın və danışın. Susanda özü cavab verir, sonra yenə dinləyir. O danışanda sizi eşitmir.
   Dayandırmaq: Esc, mikrofon düyməsi və ya «dayan» demək. Bir dəqiqə səs gəlməsə, mikrofon özü sönür.
-  Dinamik düyməsi: yazdığınız suallara da səslə cavab verir. Səsi dəyişmək: «qadın səsi ilə danış», «kişi səsi ilə danış».
+  Dinamik düyməsi: yazdığınız suallara da səslə cavab verir. Yanındakı ox: səsi seçmək (Etherion 1.0 kişi,
+      Etherial 1.0 qadın, Babək və Banu Edge-dən) və robotik effekt. Sözlə də olur: «qadın səsinə keç», «robotik effekti söndür».
+  Xarici sözlər ekranda öz yazılışında qalır, səs onları oxunuşu ilə deyir (Linux: «linuks»). Səhv deyilən sözü app\oxunus.txt
+      siyahısına yazıb (söz = oxunuşu) F5 basın.
   Fayl dəyişən agentə tapşırıq səslə «hə» deməklə getmir, kartdakı düyməni basın.
-  Mikrofonu açandan sonra ilk cümlə bir neçə saniyə gecikə bilər (səs tanıma yüklənir), sonrakılar dərhal yazılır.
-  Səsiniz kompüterdən çıxmır. Cavabın mətni oxunmaq üçün Microsoft-a gedir (internet lazımdır).
+  Mikrofonu açandan sonra ilk cümlə yarım dəqiqəyə qədər gecikə bilər (səs tanıma yüklənir), sonrakılar dərhal yazılır.
+  Səsiniz kompüterdən çıxmır. Cavabın mətni yalnız Babək və ya Banu oxuyanda Microsoft-a gedir (internet lazımdır).
+  Lokal səs açılmasa (məsələn, videokartı oyun tutub), cavabı Edge oxuyur. Lokal səsin faylları: C:\Users\user\.aether\voice
 
 QISA ƏMRLƏR (həmin sətirdə, dərhal işləyir)
   tap <ad>      faylı axtarır

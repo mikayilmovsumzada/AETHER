@@ -14,7 +14,9 @@ Windows üçün şəxsi idarə paneli: fayllarınızın 3D xəritəsi, AI agentl
 ## Lazım olanlar
 
 - Windows 11 və Python 3.13. Əsas hissələr üçün əlavə Python paketi lazım deyil.
-- Microsoft Edge (Azərbaycan səsləri yalnız ondadır). Edge yoxdursa, Chrome açılır, amma səsli cavab olmur.
+- Səsli cavab üçün iki yoldan biri. Heç biri yoxdursa, AETHER yalnız yazı ilə cavab verir:
+  - Etherion və Etherial: AETHER-in öz səsləri, bu kompüterdə hazırlanır, internet istəmir. NVIDIA videokartı (8 GB) və təxminən 10 GB yer lazımdır. Qurmaq: [app/README.md](app/README.md#lokal-səslər).
+  - Microsoft Edge: Babək və Banu səsləri. AETHER onu arxada görünmədən işlədir, internet lazımdır. Lokal səs açılmayanda da ehtiyat budur.
 - Söhbət və agentlər üçün: Claude Code CLI və ya Codex CLI, öz hesabınızla giriş edilmiş halda.
 - Səslə danışmaq üçün (istəyə bağlı): `pip install faster-whisper`. Azərbaycancanı daha dəqiq tanıması üçün [hasan0v/whisper-turbo-az-ct2](https://huggingface.co/hasan0v/whisper-turbo-az-ct2) modelini `data/ear/model` qovluğuna qoyun.
 - Audit səhifəsi üçün (istəyə bağlı): AuditPulse.
@@ -27,6 +29,12 @@ cd AETHER
 .\AETHER.bat
 ```
 
+Bu, AETHER-i Edge pəncərəsində açır. Öz pəncərəsi olan `AETHER.exe` üçün:
+
+1. NuGet-dən [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) paketini endirin (ZIP kimi açılır), `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll` (`lib/net4…`) və `WebView2Loader.dll` (`runtimes/win-x64/native`) fayllarını `app/window/lib` qovluğuna qoyun.
+2. `python app/window/build.py` proqramı Windows-un öz kompilyatoru ilə qurur.
+3. `.\app\window\shortcuts.ps1` masaüstünə və Start menyusuna ikon qoyur.
+
 İlk açılışda AETHER öz qovluğunu göstərir. Başqa qovluq seçmək üçün sol yuxarıda «dəyiş» basın. Bütün əmrlər [EMRLER.txt](EMRLER.txt) faylındadır.
 
 NEXUS-da öz xidmətlərinizi görmək üçün `app/nexus.example.json` faylını `app/nexus.json` adı ilə köçürüb dəyişin.
@@ -34,7 +42,7 @@ NEXUS-da öz xidmətlərinizi görmək üçün `app/nexus.example.json` faylın�
 ## Məxfilik
 
 - Açarlar, parollar, `.env` faylları və bazalar bağlıdır: xəritədə yalnız adları görünür, söhbət onları oxumur.
-- Mikrofonun səsi kompüterinizdə tanınır və saxlanmır. Səsli cavabın mətni oxunmaq üçün Microsoft-a gedir.
+- Mikrofonun səsi kompüterinizdə tanınır və saxlanmır. Cavabı Etherion və ya Etherial oxuyanda mətn kompüterdən çıxmır, Edge səsləri oxuyanda isə Microsoft-a gedir.
 - Söhbətə və agentlərə yazdığınız mətn, onların oxuduğu fayllar seçdiyiniz xidmətə (Claude və ya Codex) göndərilir.
 
 ## Sınaqlar

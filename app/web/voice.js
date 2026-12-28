@@ -1,14 +1,17 @@
-// The voice of AETHER. Speaking: the browser's Azerbaijani voices (only Edge has them). Listening: the microphone,
+// The voice of AETHER. Speaking: Etherion and Etherial, made on this computer (app/mouth.py); where they are missing or fail,
+// the Azerbaijani voices of Edge, in this window or in the Edge behind the server (app/speaker.py). Listening: the microphone,
 // cut into utterances here and turned into text by the server on this same computer.
 {
 const H = window.aetherHead || { say() {}, more() {} };
 const STORE = "aether-voice", RATE = 16000, synth = window.speechSynthesis;
-let saved = { on: false, name: "Babək" };
+let saved = { on: false, name: "Etherion", metal: true };
 try { saved = { ...saved, ...JSON.parse(localStorage.getItem(STORE)) }; } catch { /* starts with the defaults */ }
+if (saved.kind !== 2) { saved.name = { "Banu": "Etherial" }[saved.name] || "Etherion"; saved.kind = 2; } // chosen before the own voices came
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* only for this window then */ } };
 const V = window.aetherVoice = {
   get on() { return saved.on; }, set on(v) { saved.on = !!v; save(); if (!v) V.hush(); V.change(); },
   get name() { return saved.name; }, set name(v) { saved.name = v; save(); },
+  get metal() { return saved.metal !== false; }, set metal(v) { saved.metal = !!v; save(); },
   get told() { return !!saved.told; }, set told(v) { saved.told = v; save(); },
   listening: false, hearing: false, speaking: false, level: 0,
   change() {}, heard() {}, problem() {}, held: () => false, // the chat puts its own here
@@ -17,21 +20,101 @@ const V = window.aetherVoice = {
 /* ---------- speaking ---------- */
 const voices = () => (synth ? synth.getVoices().filter((v) => /^az/i.test(v.lang)) : []);
 const plain = (s) => s.toLowerCase().replace(/ə/g, "e");
-const voice = () => { const all = voices(); return all.find((v) => plain(v.name).includes(plain(saved.name))) || all[0]; };
+const voice = () => { const all = voices(); return all.find((v) => plain(v.name).includes(plain(edgeName()))) || all[0]; };
+const EDGE = ["Babək", "Banu"], edgeName = () => EDGE.includes(saved.name) ? saved.name : /^Etherial/.test(saved.name) ? "Banu" : "Babək";
 // The list of voices comes a moment after the page.
-V.ready = () => new Promise((done) => { if (!synth) return done(false); let n = 0; const look = () => { if (voices().length) done(true); else if (++n > 15) done(false); else setTimeout(look, 120); }; look(); });
+const own = () => new Promise((done) => { if (!synth) return done(false); let n = 0; const look = () => { if (voices().length) done(true); else if (++n > (window.chrome?.webview ? 2 : 15)) done(false); else setTimeout(look, 120); }; look(); });
+// The Edge without a window. Its utterances get the same events as the browser's own ones.
+const far = {
+  up: false, at: 0, id: 0, live: new Map(), reading: false,
+  async ask(body) { const r = await fetch("/api/speaker", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), d = await r.json(); if (!r.ok) throw new Error(d.message); return d; },
+  async wake() { try { const at = (await far.ask({})).at; if (!far.live.size) far.at = at; far.up = true; } catch { far.lost(); } return far.up; },
+  lost() { far.up = false; const all = [...far.live.values()]; far.live.clear(); all.forEach((u) => u.onerror({ error: "lost" })); },
+  speak(u, text) { const id = far.id = Math.max(far.id + 1, Date.now()); far.live.set(id, u); far.asked = performance.now(); far.queue = (far.queue || Promise.resolve()).then(() => far.live.has(id) && far.ask({ id, text, name: edgeName() })).catch(far.lost); far.read(); },
+  cancel() { if (!far.live.size) return; far.live.clear(); far.queue = (far.queue || Promise.resolve()).then(() => far.ask({ hush: true })).catch(() => {}); },
+  async read() {
+    if (far.reading) return; far.reading = true;
+    try {
+      while (far.live.size) {
+        const r = await fetch("/api/speaker?after=" + far.at), got = await r.json(); if (!r.ok || !got.alive) throw 0; far.at = got.at;
+        for (const e of got.said) { const u = far.live.get(e.id); if (!u) continue; if (e.ev === "start") u.onstart(); else if (e.ev === "word") u.onboundary({ name: "word", charIndex: e.at }); else { far.live.delete(e.id); if (e.ev === "end") u.onend(); else u.onerror({ error: "voice" }); } }
+        if (!got.said.length && performance.now() - far.asked > 60000) throw 0; // it went silent
+      }
+    } catch { far.lost(); } finally { far.reading = false; }
+  },
+};
+const edge = async () => (far.up && !voices().length ? far.wake() : (await own()) || far.wake());
+// The voices of this computer. A sentence is made while the one before it is being said.
+const near = {
+  names: [], live: new Set(), made: Promise.resolve(), told: Promise.resolve(), ctx: null, src: null, stop: null,
+  ask(body, signal) { return fetch("/api/mouth", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); },
+  // `Etherion` means its newest version, `Etherion 1.0` that one.
+  get name() { return EDGE.includes(saved.name) ? "" : near.names.find((n) => n === saved.name) || near.names.find((n) => n.split(" ")[0] === saved.name.split(" ")[0]) || near.names[0] || ""; },
+  async look(wake) { try { const r = await near.ask({ wake }); near.names = r.ok ? (await r.json()).voices : []; } catch { near.names = []; } return !!near.name; },
+  speak(u, text) {
+    const job = { u, text, name: near.name, metal: V.metal, stop: new AbortController() }; near.live.add(job);
+    const sound = near.made.then(async () => {
+      if (!near.live.has(job)) return null;
+      near.ctx ||= new AudioContext(); if (near.ctx.state !== "running") await Promise.race([near.ctx.resume(), new Promise((r) => setTimeout(r, 900))]);
+      if (near.ctx.state !== "running") throw new Error("still"); // the page may not sound before the first click
+      const r = await near.ask({ text: job.text, name: job.name, metal: job.metal }, job.stop.signal); if (!r.ok) throw new Error((await r.json()).code);
+      return near.ctx.decodeAudioData(await r.arrayBuffer());
+    });
+    near.made = sound.catch(() => {});
+    near.told = Promise.all([near.told, near.made]).then(async () => {
+      let buffer = null; try { buffer = await sound; } catch (e) { if (near.live.delete(job)) await near.fail(job, e); return; }
+      if (!buffer || !near.live.has(job)) return;
+      const src = near.src = near.ctx.createBufferSource(); src.buffer = buffer; src.connect(near.ctx.destination);
+      u.onstart({ seconds: buffer.duration }); await new Promise((r) => { src.onended = near.stop = r; src.start(); });
+      near.src = near.stop = null; if (near.live.delete(job)) u.onend();
+    });
+  },
+  // Edge says the sentence instead, and the ones after it in their order.
+  async fail(job, e) {
+    if (e.message !== "still") { if (await near.look()) near.names = []; }
+    const up = await edge(); if (!waiting.includes(job.u)) return; // silenced meanwhile
+    if (!up || !byEdge(job.u, job.text)) { job.u.onerror({ error: "voice" }); return; }
+    await new Promise((r) => { const wait = setInterval(() => { if (!waiting.includes(job.u)) { clearInterval(wait); r(); } }, 60); });
+  },
+  cancel() { for (const job of near.live) job.stop.abort(); near.live.clear(); try { near.src?.stop(); } catch { /* not started */ } near.stop?.(); },
+};
+const byEdge = (u, said) => {
+  const v = voice(); if (!v) { if (far.up) far.speak(u, said.slice(0, 2000)); return far.up; }
+  const real = u.real = new SpeechSynthesisUtterance(said); real.voice = v; real.lang = v.lang; real.rate = 1.05; // `u` holds it: the browser forgets utterances nobody holds
+  for (const on of ["onstart", "onboundary", "onend", "onerror"]) real[on] = (e) => u[on](e);
+  synth.speak(real); return true;
+};
+V.voices = async () => { await near.look(); return [...near.names.map((name) => ({ name, own: true, on: near.name === name })), ...EDGE.map((name) => ({ name, own: false, on: !near.name && edgeName() === name }))]; };
+V.local = () => !!near.name;
+V.ready = async () => (!EDGE.includes(saved.name) && await near.look(true)) || edge();
+// The voices read every letter the Azerbaijani way, so foreign words are given to them by their sound (app/oxunus.txt).
+const SOUNDS = window.aetherSayings || {}, small = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const ENDING = /^(l[aə]r)?([ıiuü]m([ıiuü]z)?|[ıiuü]n([ıiuü]z)?|s?[ıiuü])?(n?[ıiuü]n|n[ıiuü]|y[ıiuü]|n?d[aə]n?|[nytd]?[aə]|(y?l|ç)[aə]|d[aə]k[ıi]|l[ıiuü]q?|ç[ıiuü])?(d[ıiuü]r)?$/;
+const known = (word) => Object.hasOwn(SOUNDS, word) ? SOUNDS[word] : Object.hasOwn(SOUNDS, small(word)) ? SOUNDS[small(word)] : "";
+const sound = (word) => {
+  if (known(word)) return known(word);
+  for (let n = word.length - 1; n > 1; n--) {
+    const cut = /[-'’]/.test(word[n]) ? 1 : 0, stem = known(word.slice(0, n)), end = small(word.slice(n + cut));
+    if (stem && end && (cut ? /^\p{L}+$/u : ENDING).test(end) && (cut || n > 2)) return stem + end;
+  }
+  return word.includes("-") ? word.split("-").map((w) => known(w) || w).join("-") : word;
+};
+V.sound = (text) => text.replace(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu, sound);
 let buffer = "", waiting = [];
 const utter = (text) => {
-  const said = text.replace(/[*_`#|<>~]+/g, " ").replace(/https?:\/\/\S+/g, "keçid").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+  const said = V.sound(text.replace(/[*_`#|<>~]+/g, " ").replace(/https?:\/\/\S+/g, "keçid").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim());
   if (!/[\p{L}\p{N}]/u.test(said)) return;
-  const v = voice(); if (!v) return;
-  const u = new SpeechSynthesisUtterance(said); u.voice = v; u.lang = v.lang; u.rate = 1.05;
-  waiting.push(u); V.speaking = true; let words = false; // kept in a list: the browser forgets utterances nobody holds
+  const local = !!near.name; if (!local && !voice() && !far.up) return;
+  const u = {}; waiting.push(u); V.speaking = true; let words = false;
   const over = () => { if (!waiting.includes(u)) return; waiting = waiting.filter((x) => x !== u); if (!waiting.length) { V.speaking = false; H.say(""); quiet = performance.now(); V.change(); } };
-  u.onstart = () => { setTimeout(() => { if (!words && waiting[0] === u) H.say(said, 66); }, 350); V.change(); };
+  u.onstart = (e) => {
+    if (e?.seconds) { words = true; H.say(said, Math.max(20, (e.seconds - 0.25) * 1000 / said.length)); } // the length of the sound is known
+    else setTimeout(() => { if (!words && waiting[0] === u) H.say(said, 66); }, u.real ? 350 : 900);
+    V.change();
+  };
   u.onboundary = (e) => { if (e.name && e.name !== "word") return; words = true; const word = said.slice(e.charIndex).match(/^[^\s]+/); if (word) H.say(word[0], 58); };
   u.onend = over; u.onerror = (e) => { if (!["interrupted", "canceled"].includes(e.error)) V.problem("speak"); over(); };
-  synth.speak(u);
+  if (local) near.speak(u, said); else byEdge(u, said);
 };
 // Text arrives in pieces; every finished sentence is said at once.
 V.speak = (piece) => {
@@ -39,8 +122,8 @@ V.speak = (piece) => {
   while ((m = /^[\s\S]*?(?:[.!?…](?=\s)|\n)/.exec(buffer))) { buffer = buffer.slice(m[0].length); utter(m[0]); }
 };
 V.flush = () => { utter(buffer); buffer = ""; };
-V.hush = () => { buffer = ""; waiting = []; V.speaking = false; synth?.cancel(); H.say(""); };
-addEventListener("pagehide", () => synth?.cancel());
+V.hush = () => { buffer = ""; waiting = []; V.speaking = false; synth?.cancel(); far.cancel(); near.cancel(); H.say(""); };
+addEventListener("pagehide", () => { synth?.cancel(); if (far.live.size) fetch("/api/speaker", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: '{"hush":true}' }).catch(() => {}); });
 
 /* ---------- listening ---------- */
 const BLOCK = 1024, SEC = RATE / BLOCK; // blocks in a second
@@ -96,7 +179,7 @@ V.listen = async (on, why = "") => {
     node = ctx.createScriptProcessor(BLOCK, 1, 1); node.onaudioprocess = (e) => block(new Float32Array(e.inputBuffer.getChannelData(0)));
     ctx.createMediaStreamSource(stream).connect(node); node.connect(ctx.destination); // it runs only when connected; its output stays silent
   } catch (e) {
-    V.listen(false, e.name === "NotAllowedError" ? "Mikrofona icazə verilməyib. Ünvan sətrindəki və ya pəncərənin başlığındakı mikrofon işarəsindən icazə verin." : e.name === "NotFoundError" ? "Mikrofon tapılmadı." : "Mikrofon açılmadı."); return false;
+    V.listen(false, e.name === "NotAllowedError" ? window.chrome?.webview ? "Mikrofona icazə yoxdur. Windows-da Parametrlər, Məxfilik, Mikrofon bölməsində masaüstü proqramlara icazə verin." : "Mikrofona icazə verilməyib. Ünvan sətrindəki və ya pəncərənin başlığındakı mikrofon işarəsindən icazə verin." : e.name === "NotFoundError" ? "Mikrofon tapılmadı." : "Mikrofon açılmadı."); return false;
   }
   V.listening = true; last = performance.now(); heard.length = 0; drop();
   stream.getTracks().forEach((t) => (t.onended = () => V.listen(false, "Mikrofon ayrıldı.")));

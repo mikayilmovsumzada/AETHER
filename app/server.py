@@ -2,11 +2,14 @@
 
     python app/server.py [--root FOLDER] [--port 47700] [--no-open]
 
+AETHER.exe (app/window) starts it with --no-open and shows the page in its own window. AETHER.bat opens it in Edge instead.
+
 Only this computer can reach it (127.0.0.1). Every start makes a new key; the page opens with it and keeps it
 in a cookie. Closed files (.env, keys, databases) are never handed out, and nothing in a folder changes without the
 person's yes to a plan that was shown first.
 """
 import argparse
+import ctypes
 import hmac
 import json
 import os
@@ -36,6 +39,8 @@ import izle  # noqa: E402  only its cheap look at names, sizes and dates
 import master  # noqa: E402
 import rest  # noqa: E402
 import nexus as services  # noqa: E402
+import mouth  # noqa: E402
+import speaker  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = 47700
@@ -81,7 +86,7 @@ class Map:
 
     def current(self):
         with self.lock:
-            web = sorted((p.name, p.stat().st_mtime_ns) for p in WEB.iterdir() if p.is_file())
+            web = sorted((p.name, p.stat().st_mtime_ns) for p in (*WEB.iterdir(), chat.SAYINGS) if p.is_file())
             seen = (build.ROOT, izle.look(), web)
             if seen != self.seen:
                 files = build.scan()
@@ -90,7 +95,7 @@ class Map:
                 })
                 head, _, tail = page.rpartition("</body>")
                 scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "root.js", "control.js", "agents.js", "files.js", "nexus.js", "audit.js", "voice.js", "chat.js"))
-                page = head + scripts + "</body>" + tail
+                page = head + f"<script>window.aetherSayings={sayings()};</script>\n" + scripts + "</body>" + tail
                 self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1) \
                     .replace("<header><h1>CORTEX</h1>", "<header><h1>AETHER</h1>", 1)
                 self.version = data["v"]
@@ -105,11 +110,20 @@ def read(name):
     return (WEB / name).read_text(encoding="utf-8")
 
 
+def sayings():
+    """The person's list of foreign words and their sound, as JSON that is safe inside a script."""
+    return json.dumps(chat.sayings(), ensure_ascii=False).replace("<", "\\u003c")
+
+
 def extension(path):
     """The same rule as `extOf` on the page: empty for names like `LICENSE` and `.gitignore`."""
     name = path.rsplit("/", 1)[-1]
     k = name.rfind(".")
     return name[k + 1:].lower() if 0 < k < len(name) - 1 else ""
+
+
+def refuse(error):
+    raise error
 
 
 def inside(path):
@@ -149,19 +163,22 @@ class Handler(endir.Handler):
         # The Host check stops other sites from reaching this address under their own name.
         if self.headers.get("Host") != f"{HOST}:{self.server.server_port}":
             return self.refuse(403, "Bu ünvan yalnız bu kompüterdən açılır.")
-        given = parse_qs(url.query).get("t", [""])[0]
+        query = parse_qs(url.query, keep_blank_values=True)
+        given = query.get("t", [""])[0]
         if url.path == "/" and given:
             if not hmac.compare_digest(given.encode(), self.server.token.encode()):
-                return self.refuse(403, "Açar köhnəlib. AETHER-i AETHER.bat ilə yenidən açın.")
+                return self.refuse(403, "Açar köhnəlib. AETHER-i bağlayıb yenidən açın.")
             self.send_response(303)
             self.send_header("Set-Cookie", f"{self.cookie()}={self.server.token}; HttpOnly; SameSite=Strict; Path=/")
-            self.send_header("Location", "/")
+            self.send_header("Location", "/speaker" if "speaker" in query else "/")
             self.send_header("Content-Length", "0")
             return self.end_headers()
         if not self.known():
-            return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
+            return self.refuse(403, "AETHER-i öz proqramı ilə açın.")
         if url.path == "/":
             return self.send(self.server.map.current().page.encode(), "text/html; charset=utf-8", PAGE_POLICY)
+        if url.path == "/speaker":
+            return self.send(speaker.PAGE.encode(), "text/html; charset=utf-8", PAGE_POLICY)
         if url.path == "/versiya.js":
             return self.send(f'window.brainVersion="{self.server.map.current().version}";\n'.encode(), "text/javascript")
         if url.path == "/ok.js":
@@ -192,7 +209,7 @@ class Handler(endir.Handler):
         most = ear.MOST if sound else most
         raw = self.rfile.read(size) if 0 < size <= most else None
         if self.headers.get("Host") != f"{HOST}:{port}" or not self.known():
-            return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
+            return self.refuse(403, "AETHER-i öz proqramı ilə açın.")
         # Another local page shares the cookie (cookies ignore ports), so the sender's address is checked too.
         if self.headers.get("Origin") != f"http://{HOST}:{port}" or not self.headers.get("Content-Type", "").startswith("audio/wav" if sound else "application/json"):
             return self.refuse(403, "Bu sorğu AETHER səhifəsindən gəlməyib.")
@@ -215,6 +232,11 @@ class Handler(endir.Handler):
             return self.answer(self.server.chat.stop)
         if path == "/api/ear":
             return self.answer(self.server.ear.wake)
+        if path == "/api/mouth":
+            return self.sound(body) if "text" in body else self.answer(self.server.mouth.wake if body.get("wake") is True else self.server.mouth.look)
+        if path == "/api/speaker":
+            voice = self.server.speaker
+            return self.answer(lambda: voice.tell(body["tell"]) if "tell" in body else voice.say(body) if "text" in body else voice.hush() if "hush" in body else voice.wake())
         if path == "/api/edge":
             return self.answer(self.server.edge)
         if path == "/api/pulse" and body.get("clear") is True:
@@ -249,6 +271,11 @@ class Handler(endir.Handler):
             after = query.get("after", ["0"])[0]
             if after.isascii() and after.isdigit() and len(after) < 9:
                 return self.answer(lambda: self.server.chat.since(int(after)))
+        if what == "speaker":
+            for key, ask in (("next", self.server.speaker.next), ("after", self.server.speaker.since)):
+                number = query.get(key, [""])[0]
+                if number.isascii() and number.isdigit() and len(number) < 12:
+                    return self.answer(lambda: ask(int(number)))
         if what == "runs":
             return self.answer(agents.runs)
         if what == "roots":
@@ -295,6 +322,13 @@ class Handler(endir.Handler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def sound(self, body):
+        try:
+            made = self.server.mouth.say(body)
+        except agentapi.Refused as e:
+            return self.answer(lambda e=e: refuse(e))
+        self.send(made, "audio/wav")
+
     def show(self, path):
         e = build.ext(path)
         kind = SHOWN.get(e) or ("text/plain; charset=utf-8" if e in PLAIN else None)
@@ -336,7 +370,7 @@ class Server(endir.Server):
 
     def restart(self):
         if not os.environ.get("AETHER_KEEPER"):
-            raise agentapi.Refused("alone", "AETHER-i bağlayıb AETHER.bat ilə yenidən açın.")
+            raise agentapi.Refused("alone", "AETHER-i bağlayıb yenidən açın.")
         with self.agents.still():  # refused while an agent works or waits
             self.again = True
         threading.Timer(0.3, self.shutdown).start()  # the answer goes out first
@@ -344,7 +378,7 @@ class Server(endir.Server):
 
     def edge(self):
         """The Azerbaijani voices are only in Edge: opens this same AETHER there."""
-        if not open_in(EDGE, self.address()):
+        if not open_in(EDGE, f"--app={self.address()}"):
             raise agentapi.Refused("no_edge", "Edge tapılmadı.")
         return {"ok": True}
 
@@ -363,6 +397,8 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.audit = audit or auditpulse.Audit()
     server.chat = chat.Chat(chat.Tools(server, PLAIN, inside), brain)
     server.ear = ear.Ear(lambda: [c["name"] for c in server.agents.mine()] + [g["name"] for g in server.map.groups])
+    server.mouth = mouth.Mouth()
+    server.speaker = speaker.Speaker(lambda: open_in(EDGE, *speaker.arguments(server.address() + "&speaker", server.server_port)))
     server.code = code()
     return server
 
@@ -370,18 +406,29 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
 EDGE, CHROME = r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"
 
 
-def open_in(browser, url):
-    """A window without tabs, or None when this browser is not here."""
+def open_in(browser, *arguments):
+    """Starts this browser, or gives None when it is not here."""
     for base in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
         found = Path(os.environ.get(base, "?"), browser)
         if found.is_file():
-            return subprocess.Popen([str(found), f"--app={url}"])
+            return subprocess.Popen([str(found), *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return None
 
 
 def open_window(url):
     """Edge first, because only it can speak Azerbaijani; then Chrome, then the default browser."""
-    return open_in(EDGE, url) or open_in(CHROME, url) or webbrowser.open(url)
+    return open_in(EDGE, f"--app={url}") or open_in(CHROME, f"--app={url}") or webbrowser.open(url)
+
+
+def follow(window, server):
+    """Closes AETHER together with its own window, also when the window crashed. `window` is that program's process number."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype, kernel.OpenProcess.argtypes = ctypes.c_void_p, (ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong)
+    kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+    handle = kernel.OpenProcess(0x00100000, False, window)  # SYNCHRONIZE: only to wait for its end
+    if handle:
+        kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+    server.shutdown()
 
 
 def main():
@@ -389,22 +436,23 @@ def main():
     args.add_argument("--root", help="folder the map shows (default: cortex/root.txt, else AETHER itself)")
     args.add_argument("--port", type=int, default=PORT)
     args.add_argument("--no-open", action="store_true", help="only print the address")
+    window = os.environ.pop("AETHER_WINDOW", "")  # the process number of AETHER.exe
     for stream in (sys.stdout, sys.stderr):
         if stream:  # a redirected old-code-page console must not crash on "ə"
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(errors="replace", encoding="utf-8" if window else None)  # AETHER.exe reads UTF-8
     a = args.parse_args()
     if a.root:
         build.ROOT = Path(a.root).resolve()
     if not build.ROOT.is_dir():
         sys.exit(f"Qovluq tapılmadı: {build.ROOT}")
     token, again = os.environ.pop("AETHER_TOKEN", ""), os.environ.pop("AETHER_AGAIN", "")  # not for the agents started from here
-    for left in range(20 if again else 1, 0, -1):  # after a restart the port may need a moment
+    for left in range(20 if again else 10 if window else 1, 0, -1):  # after a restart, or a window just closed, the port may need a moment
         try:
             server = make(a.port)
             break
         except OSError:
             if left == 1:
-                sys.exit(f"{a.port} portu məşğuldur: AETHER artıq işləyir. Köhnəsini bağlamaq üçün onun qara pəncərəsini bağlayın.")
+                sys.exit(f"{a.port} portu məşğuldur: AETHER artıq işləyir. Əvvəl açıq olanı bağlayın.")
             time.sleep(0.25)
     server.token = token or server.token
     server.map.current()
@@ -412,6 +460,8 @@ def main():
     print(f"AETHER işləyir. Xəritədəki qovluq: {build.ROOT}\n{url}\nBağlamaq üçün bu pəncərəni bağlayın.", flush=True)
     if not a.no_open and not again:
         open_window(url)
+    if window.isdigit():
+        threading.Thread(target=follow, args=(int(window), server), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -420,13 +470,15 @@ def main():
         server.agents.stop_all()
         server.chat.close()
         server.ear.close()
+        server.mouth.close()
+        server.speaker.close()
     if server.again:
         sys.exit(AGAIN)
 
 
 def keep():
     """Starts AETHER as a child, and starts it again under the same key when it asks for that."""
-    env = {**os.environ, "AETHER_KEEPER": "1", "AETHER_TOKEN": secrets.token_urlsafe(24)}
+    env = {**os.environ, "AETHER_KEEPER": "1", "AETHER_TOKEN": os.environ.get("AETHER_TOKEN") or secrets.token_urlsafe(24)}
     while True:
         child = subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__), *sys.argv[1:]], env=env)
         while True:

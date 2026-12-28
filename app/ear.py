@@ -18,12 +18,12 @@ LONGEST = 40  # seconds of one utterance
 MOST = LONGEST * RATE * 2 + 1024
 IDLE = 600  # seconds until the model is put away
 WAIT = 60  # seconds for one answer, the first one loads the model
-NAMES = ["AETHER", "IDENTITY", "NexusWeb", "NEXUS", "CORTEX", "AuditPulse", "ContextPulse", "Codex", "Claude", "karusel", "agent"]
+NAMES = ["AETHER", "IDENTITY", "NexusWeb", "NEXUS", "CORTEX", "AuditPulse", "ContextPulse", "Etherion", "Etherial", "Codex", "Claude", "karusel", "agent"]
 
 
 class Ear:
     def __init__(self, names=lambda: [], command=None):
-        self.names = names  # the person's own projects and agents, so that they are recognised
+        self.told = names  # the person's own projects and agents, so that they are recognised
         self.command = command or [sys.executable, "-B", str(Path(__file__).with_name("ear_worker.py"))]
         self.lock = threading.Lock()
         self.process = self.timer = None
@@ -57,7 +57,7 @@ class Ear:
                 sound = w.readframes(w.getnframes())
         except (wave.Error, EOFError, ValueError):
             raise Refused("bad_sound", "Səs oxunmadı.") from None
-        head = json.dumps({"size": len(sound), "names": ", ".join(dict.fromkeys(NAMES + self.names()))[:500]})
+        head = json.dumps({"size": len(sound), "names": ", ".join(dict.fromkeys(NAMES + self.told()))[:500]})
         with self.lock:
             self.open()
             process = self.process

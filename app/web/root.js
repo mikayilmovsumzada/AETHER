@@ -45,11 +45,11 @@ const again = async (b, p) => {
   try { await api("restart", {}); } catch (e) { p.textContent = e.message; b.disabled = false; b.textContent = "Yenidən başlat"; return; }
   await new Promise((r) => setTimeout(r, 1200));
   for (let k = 0; k < 40; k++) { try { if ((await fetch("/api/fresh")).ok) { location.reload(); return; } } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 500)); }
-  p.textContent = "Açılmadı. AETHER-i bağlayıb AETHER.bat ilə yenidən açın."; b.remove();
+  p.textContent = "Açılmadı. AETHER-i bağlayıb yenidən açın."; b.remove();
 };
 const fresh = () => api("fresh").then((d) => {
   if (!d.old) { news.hidden = true; return; } if (!news.hidden) return;
-  const p = el("p", "", d.can ? "AETHER yenilənib." : "AETHER yenilənib. Qara pəncərəni bağlayıb AETHER.bat ilə yenidən açın."); news.replaceChildren(p);
+  const p = el("p", "", d.can ? "AETHER yenilənib." : "AETHER yenilənib. Bağlayıb yenidən açın."); news.replaceChildren(p);
   if (d.can) { const b = el("button", "", "Yenidən başlat"); b.type = "button"; b.onclick = () => again(b, p); news.append(b); } news.hidden = false;
 }).catch(() => {});
 fresh(); addEventListener("focus", fresh); setInterval(() => { if (!document.hidden) fresh(); }, 60000);

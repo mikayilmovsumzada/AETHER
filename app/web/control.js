@@ -19,6 +19,8 @@ const BRAIN = ["beyin", "beyni", "cortex", "cortexi"];
 let back, working = "", now = "idle";
 // While an agent is at work the head keeps thinking (or asking), whatever else happens.
 const feel = (state) => { clearTimeout(back); now = state; const s = state === "idle" && working ? working : state; H.set(s); moodText.textContent = name.lastChild.textContent = NAMES[s][0]; document.documentElement.style.setProperty("--pulse", NAMES[s][1]); };
+// What would be lost if the window closed now; AETHER.exe asks before it does.
+window.aetherLeave = () => working ? "agent" : window.aetherFiles?.unsaved?.() ? "text" : "";
 window.aetherWorking = (on) => { if (on !== working) { working = on; feel(now); } };
 const answer = (text) => { say.textContent = text; say.hidden = !text; };
 const base = (p) => C.fold(p.split("/").pop());

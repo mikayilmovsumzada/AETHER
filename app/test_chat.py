@@ -157,6 +157,14 @@ class ChatTest(unittest.TestCase):
             self.say("karuseli dayandır", '@@ {"do":"stop","agent":"Karusel"}', "Dayandı.")
             stop.assert_called_once()
 
+    def test_the_voice_can_be_chosen_by_words(self):
+        for order, told in (({"name": "Etherial"}, {"name": "Etherial"}), ({"name": "off"}, {"name": "off"}), ({"metal": False}, {"metal": False}),
+                            ({"name": "Etherion", "metal": True}, {"name": "Etherion", "metal": True}), ({"name": "Siri"}, None), ({}, None), ({"metal": 1}, None)):
+            before = self.chat.seq
+            result = self.chat.do(self.chat.turn, {"do": "voice", **order}, "")
+            made = [{k: v for k, v in e.items() if k in ("name", "metal")} for e in self.chat.since(before)["events"]]
+            self.assertEqual((made, result is None), ([told], True) if told else ([], False))
+
     def test_unknown_and_broken_orders_do_nothing(self):
         for order in ('{"do":"send"}', '{"do":"delete","path":"docs"}', "[1]", '{"do":5}', "{", '{"do":"show","what":"x"}', '{"do":"voice","name":"x"}'):
             got = self.say("bax", "@@ " + order, "Olmadı.")
@@ -249,6 +257,14 @@ class ChatTest(unittest.TestCase):
             self.assertEqual(ask("GET", "/api/chat?after=x")[0], 404)
             self.assertEqual(self.chat.since(0)["last"], 0)
             self.assertEqual(ask("POST", "/api/hear", b"x", kind="audio/wav")[0], 200)
+            with mock.patch.object(self.server.mouth, "say", return_value=b"RIFF") as say, mock.patch.object(self.server.mouth, "names", return_value=["Etherion 1.0"]):
+                self.assertEqual(ask("POST", "/api/mouth", text, cookie=False)[0], 403)
+                self.assertEqual(ask("POST", "/api/mouth", text, origin="http://evil.example")[0], 403)
+                say.assert_not_called()
+                self.assertEqual(ask("POST", "/api/mouth", text), (200, b"RIFF"))
+                self.assertEqual(json.loads(ask("POST", "/api/mouth", "{}")[1]), {"voices": ["Etherion 1.0"]})
+                say.side_effect = server.agentapi.Refused("no_mouth", "yox")
+                self.assertEqual(ask("POST", "/api/mouth", text)[0], 400)
             self.assertEqual(ask("POST", "/api/chat", text)[0], 200)
             self.assertIn(b"salam", ask("GET", "/api/chat?after=0")[1])
 
@@ -328,6 +344,49 @@ class EarTest(unittest.TestCase):
         with self.assertRaises(server.agentapi.Refused) as e:
             self.make("import sys; sys.stdin.buffer.readline(); sys.stdin.buffer.read(32000); print('{\"error\": \"missing\"}', flush=True)").hear(self.sound())
         self.assertIn("faster-whisper", e.exception.message)
+
+
+class SoundsTest(unittest.TestCase):
+    """The page shows `Linux`, the voice says `linuks`, however the answer is cut into pieces."""
+
+    def run_through(self, text, size):
+        sounds, shown, said = chat.Sounds(), "", ""
+        for k in range(0, len(text), size):
+            a, b = sounds.feed(text[k:k + size])
+            self.assertNotRegex(a + b, "[⟨⟩]")
+            shown, said = shown + a, said + b
+        a, b = sounds.feed("", end=True)
+        return shown + a, said + b
+
+    def test_word_and_sound_go_their_own_ways(self):
+        for text, shown, said in (
+            ("Linux⟨linuks⟩, bash-da⟨bəşdə⟩ yazılıb.", "Linux, bash-da yazılıb.", "linuks, bəşdə yazılıb."),
+            ("Bu «Shakespeare»⟨şekspir⟩ deyil", "Bu «Shakespeare» deyil", "Bu şekspir» deyil"),
+            ("Son söz Linux.⟨linuks⟩", "Son söz Linux.", "Son söz linuks."),
+            ("Adi cümlə, heç nə yoxdur.\nİkinci", "Adi cümlə, heç nə yoxdur.\nİkinci", "Adi cümlə, heç nə yoxdur.\nİkinci"),
+            ("Boş Go⟨⟩ və yarımçıq Rust⟨ra", "Boş Go və yarımçıq Rustra", "Boş Go və yarımçıq Rustra"),
+        ):
+            for size in (1, 2, 3, 7, 200):
+                self.assertEqual(self.run_through(text, size), (shown, said))
+
+    def test_the_list_is_stronger_than_the_model(self):
+        sounds = chat.Sounds({"windows": "vindous"})
+        self.assertEqual(sounds.feed("Windows-da⟨vindovsda⟩ «Windows»⟨vindovs⟩ Rust⟨rast⟩ ")[1], "Windows-da «Windows» rast ")
+
+    def test_orders_are_cleared_of_sounds(self):
+        reader = chat.Reader()
+        reader.feed('@@ {"do":"find","what":"Linux⟨linuks⟩ karusel"}', end=True)
+        self.assertEqual(reader.orders, [{"do": "find", "what": "Linux karusel"}])
+
+    def test_the_list_of_sounds_is_safe_in_the_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "oxunus.txt")
+            path.write_text("# qeyd = yox\nlinux = linuks\nx = </script>\nboş =\n", encoding="utf-8")
+            with mock.patch.object(chat, "SAYINGS", path):
+                self.assertEqual(json.loads(server.sayings()), {"linux": "linuks", "x": "</script>"})
+                self.assertNotIn("<", server.sayings())
+            with mock.patch.object(chat, "SAYINGS", Path(folder, "yoxdur.txt")):
+                self.assertEqual(server.sayings(), "{}")
 
 
 if __name__ == "__main__":

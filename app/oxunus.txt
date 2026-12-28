@@ -1,0 +1,135 @@
+# Xarici sözlərin oxunuşu: hər sətirdə «söz = oxunuşu», Azərbaycan hərfləri ilə.
+# Səsin səhv dediyi sözü bura əlavə edin, AETHER səhifəni təzələyəndə (F5) götürür. Ekranda söz öz yazılışında qalır.
+# Kiçik hərflə yazılan söz hər cür yazılışa aiddir, böyük hərflisi (IT, AI) yalnız elə yazılanda. Şəkilçi yazmayın: «Linux-da» özü «linuksda» olur.
+
+# sistemlər və proqramlar
+linux = linuks
+unix = yuniks
+windows = vindous
+macos = mək-o-es
+bash = bəş
+shell = şel
+powershell = pauerşel
+kernel = körnel
+kali = kəli
+github = githab
+gitlab = gitləb
+docker = doker
+google = quql
+chrome = kroum
+edge = ec
+youtube = yutub
+facebook = feysbuk
+whatsapp = vatsap
+discord = diskord
+linkedin = linkdin
+microsoft = maykrosoft
+apple = epl
+iphone = ayfon
+cloudflare = klaudfleyr
+nvidia = envidiya
+burp = börp
+wireshark = vayrşark
+nmap = en-məp
+hyperframes = hayperfreyms
+remotion = rimouşn
+elevenlabs = ilevenləbs
+
+# süni intellekt
+etherion = eterion
+etherial = eterial
+openai = open ey-ay
+chatgpt = çat ci-pi-ti
+gpt = ci-pi-ti
+claude = klod
+anthropic = əntropik
+codex = kodeks
+gemini = cemini
+whisper = vispər
+AI = ey-ay
+LLM = el-el-em
+
+# proqramlaşdırma
+python = paytın
+javascript = cavaskript
+typescript = taypskript
+java = cava
+react = riəkt
+node = nod
+code = kod
+source = sors
+open-source = open sors
+backend = bəkend
+framework = freymvörk
+workflow = vörkflou
+worker = vörker
+workers = vörkers
+build = bild
+push = puş
+branch = brənç
+merge = mörc
+issue = işyu
+debug = dibaq
+update = apdeyt
+upgrade = apqreyd
+backup = bəkap
+file = fayl
+browser = brauzer
+online = onlayn
+offline = oflayn
+email = imeyl
+e-mail = imeyl
+website = vebsayt
+web = veb
+wi-fi = vay-fay
+wifi = vay-fay
+login = loqin
+password = pasvord
+screenshot = skrinşot
+
+# təhlükəsizlik
+hacker = haker
+hacking = həkinq
+phishing = fişinq
+malware = məlver
+ransomware = rənsomver
+firewall = fayrvol
+exploit = eksployt
+payload = peyloud
+router = rauter
+
+# hərflərlə oxunanlar
+API = ey-pi-ay
+CTF = si-ti-ef
+SQL = es-kyu-el
+SSH = es-es-eyç
+HTTP = eyç-ti-ti-pi
+HTTPS = eyç-ti-ti-pi-es
+HTML = eyç-ti-em-el
+CSS = si-es-es
+URL = yu-ar-el
+DNS = di-en-es
+VPN = vi-pi-en
+IP = ay-pi
+IT = ay-ti
+CPU = si-pi-yu
+GPU = ci-pi-yu
+USB = yu-es-bi
+PDF = pi-di-ef
+SEO = es-i-o
+JSON = ceyson
+json = ceyson
+
+# öz layihələrimiz
+nexus = neksus
+nexusweb = neksus veb
+cortex = korteks
+identity = aydentiti
+auditpulse = audit pals
+contextpulse = kontekst pals
+
+# sosial şəbəkə
+reel = ril
+reels = rils
+story = stori
+highlight = haylayt
