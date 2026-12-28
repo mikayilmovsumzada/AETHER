@@ -4,7 +4,7 @@ Windows üçün şəxsi idarə paneli: fayllarınızın 3D xəritəsi, AI agentl
 
 ## Nələr var
 
-- **IDENTITY** — ekranın ortasındakı rəqəmsal baş. Yazdığınızı və ya dediyinizi başa düşür, Azərbaycanca cavab verir.
+- **IDENTITY** — ekranın ortasındakı rəqəmsal baş. Yazdığınızı və ya dediyinizi başa düşür, Azərbaycanca cavab verir. Vacib olanı yadda saxlayır, vaxtında xatırladır və nəsə baş verəndə ilk sözü özü deyir.
 - **CORTEX** — seçdiyiniz qovluğun 3D xəritəsi: hər fayl bir nöqtədir, əlaqələr kodun və sənədlərin özündən çıxarılır.
 - **Agentlər** — Claude və Codex-ə tapşırıq verirsiniz, gedişə baxırsınız, riskli addımları təsdiqləyirsiniz, işi geri qaytara bilirsiniz.
 - **Fayl paneli** — köçürmə, ad dəyişmə, mətn redaktəsi və silmə. Hər dəyişiklik əvvəl göstərilir, silinənlər zibildən qayıdır.
@@ -43,6 +43,7 @@ NEXUS-da öz xidmətlərinizi görmək üçün `app/nexus.example.json` faylın�
 
 - Açarlar, parollar, `.env` faylları və bazalar bağlıdır: xəritədə yalnız adları görünür, söhbət onları oxumur.
 - Mikrofonun səsi kompüterinizdə tanınır və saxlanmır. Cavabı Etherion və ya Etherial oxuyanda mətn kompüterdən çıxmır, Edge səsləri oxuyanda isə Microsoft-a gedir.
+- IDENTITY-nin yaddaşı (qeydlər, xatırlatmalar, son söhbət) yalnız kompüterinizdəki `data/memory.json` faylındadır. «Yaddaş» pəncərəsində hamısını görür və silirsiniz. Söhbət zamanı bu qeydlər də Claude-a gedir.
 - Söhbətə və agentlərə yazdığınız mətn, onların oxuduğu fayllar seçdiyiniz xidmətə (Claude və ya Codex) göndərilir.
 
 ## Sınaqlar

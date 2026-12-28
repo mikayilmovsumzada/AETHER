@@ -36,7 +36,15 @@ SÖHBƏT (başın altındakı sətir)
   İstədiyiniz kimi yazın: sual, söhbət, «dünənki linux karuselini göstər», «saytlarım işləyir?», «karusel agentinə de, …».
   Agentə tapşırıq əvvəlcə kart kimi çıxır. «Göndər» basın və ya «hə» yazın, onda gedir.
   Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Yazdığınız Claude-a gedir və Claude limitindən işləyir.
-  Söhbət diskə yazılmır: AETHER bağlananda silinir. Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
+  Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
+
+YADDAŞ VƏ TƏŞƏBBÜS
+  IDENTITY vacib olanı özü yadda saxlayır, ekranda bir sətir görünür, yanındakı «Sil» onu dərhal silir. «Yadda saxla ki, …» da olar.
+  Xatırlatma: «sabah saat 11-də yadıma sal ki, …». AETHER açıq olanda deyir, bağlı olsa, növbəti açılışda.
+  yaddaş        bütün qeydləri göstərir (söhbətin üstündəki «Yaddaş» düyməsi də eynidir). «Son söhbəti unut» da oradadır.
+  Agent işini bitirəndə, xidmətdə problem olanda, açarın vaxtı yaxınlaşanda və 6 saatdan uzun fasilədən sonra ilk sözü o deyir.
+      Özü heç nə etmir, yalnız təklif edir. Söndürmək: «özündən söz açma» və ya «Yaddaş» pəncərəsində. Xatırlatmalar yenə gəlir.
+  Yaddaş bu kompüterdədir: data\memory.json. Parol və açar yazılmır.
 
 SƏSLƏ DANIŞMAQ (cavabı bu kompüterdəki Etherion və ya Etherial oxuyur)
   Mikrofon düyməsini bir dəfə basın və danışın. Susanda özü cavab verir, sonra yenə dinləyir. O danışanda sizi eşitmir.

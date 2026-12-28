@@ -48,6 +48,7 @@ const back1 = (busy) => { if (busy) B.clear(); else B.wake(false); };
 const run = (cmd) => {
   if (cmd.do === "help") return HELP;
   if (cmd.do === "root") { window.aetherRoot?.open(); return ""; }
+  if (cmd.do === "memory") { window.aetherMemory?.open(); return ""; }
   if (cmd.do === "nexus") { window.aetherNexus?.open(); return ""; }
   if (cmd.do === "audit") { window.aetherAudit?.open(); return ""; }
   if (window.aetherAudit?.isOpen && cmd.do !== "unknown") { window.aetherAudit.close(); if (cmd.do === "home") return ""; }

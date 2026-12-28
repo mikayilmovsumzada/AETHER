@@ -269,6 +269,7 @@ class Nexus:
                 "id": node["id"], "zone": node["zone"], "name": node["name"], "about": node.get("about", ""),
                 "open": link if urlsplit(link).scheme in ("http", "https") else "", "state": state, "text": got["text"],
                 "rows": got["rows"], "view": node.get("view", ""), "since": since if changed else None,
+                **({"kind": "until", "until": node["until"]} if "until" in node else {}),
             })
         ids = {node["id"] for node in out}
         return {"zones": config["zones"], "nodes": out, "links": [x for x in config["links"] if x[0] in ids and x[1] in ids]}

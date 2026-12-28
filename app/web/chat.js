@@ -55,7 +55,7 @@ const act = (e) => {
     const g = B.groups.findIndex((x) => x.dir === e.path); if (g >= 0) B.openGroup(g); else B.folder(e.path); return;
   }
   if (e.what === "home") { window.aetherNexus?.close?.(); window.aetherAudit?.close(); window.aetherFiles?.close?.(); window.aetherAgents?.close?.(); B.folder(null); B.clear(); B.wake(false); return; }
-  const cmd = { nexus: { do: "nexus" }, audit: { do: "audit" }, files: { do: "files" }, journal: { do: "journal" }, agents: { do: "agents" }, root: { do: "root" }, brain: { do: "shape", shape: 1 }, galaxy: { do: "shape", shape: 0 }, time: { do: "shape", shape: 2 } }[e.what];
+  const cmd = { nexus: { do: "nexus" }, audit: { do: "audit" }, files: { do: "files" }, journal: { do: "journal" }, agents: { do: "agents" }, root: { do: "root" }, brain: { do: "shape", shape: 1 }, galaxy: { do: "shape", shape: 0 }, time: { do: "shape", shape: 2 }, memory: { do: "memory" } }[e.what];
   if (cmd) U.run(cmd);
 };
 const card = (e) => {
@@ -64,17 +64,36 @@ const card = (e) => {
   const pick = async (allow) => { go.disabled = no.disabled = true; try { await api("chat", { task: e.task, allow }); touched = performance.now(); soon(0); } catch (x) { foot.replaceChildren(el("small", "", x.message)); } };
   go.onclick = () => pick(true); no.onclick = () => pick(false); cards.set(e.task, foot); log.append(c); log.scrollTop = 1e9;
 };
+// What it remembered, with a way back at once.
+const kept = (e) => {
+  const p = line("step", e.text + " "); if (!e.id) return;
+  const b = el("button", "", e.gone ? "Qaytar" : "Sil"); b.type = "button"; p.append(b);
+  b.onclick = async () => { b.disabled = true; try { await api("memory", e.gone ? { back: e.id } : { drop: e.id }); b.replaceWith(e.gone ? "Qaytarıldı." : "Silindi."); } catch (x) { b.replaceWith(x.message); } };
+};
+// It speaks first. Aloud only when the voice is on and nobody is talking or writing.
+let missed = false;
+const aside = async (e) => {
+  if (document.hidden) { missed = true; return; }
+  open(true);
+  if ((V.on || V.listening) && !V.taking && !V.hearing && !busy && await V.free() && await V.ready() && !busy) { V.speak(e.say ?? e.text); V.flush(); }
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden && missed) { missed = false; open(true); } if (!document.hidden) soon(0); });
+// The model leaves empty lines where its orders were.
+const over = () => { if (bubble) bubble.textContent = bubble.textContent.trimEnd(); bubble = null; };
 const event = (e, live) => {
   const here = live && mine; // what another window asked for is only written here
-  if (e.type === "me") { bubble = null; line("me", e.text); }
+  if (e.type === "me") { over(); line("me", e.text); }
   else if (e.type === "text") { if (!bubble) bubble = line("said", ""); const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60; bubble.textContent += e.text; if (near) log.scrollTop = 1e9; if (here) { if (aloud) V.speak(e.say ?? e.text); else H?.more(e.text); } }
-  else if (e.type === "look") { bubble = null; line("step", LOOKS[e.what] + (e.about ? `: ${e.about}` : "")); if (here && aloud) V.flush(); }
+  else if (e.type === "look") { over(); line("step", LOOKS[e.what] + (e.about ? `: ${e.about}` : "")); if (here && aloud) V.flush(); }
   else if (e.type === "do") { if (here) act(e); }
-  else if (e.type === "task") { card(e); bubble = null; if (live) open(true); }
+  else if (e.type === "task") { card(e); over(); if (live) open(true); }
   else if (e.type === "settled") { cards.get(e.task)?.replaceChildren(el("small", e.bad ? "bad" : "", e.text)); if (live) window.aetherAgents?.wake(); } // the head starts to think
-  else if (e.type === "news") { line("note", e.text); if (live && !document.hidden) { open(true); if (V.on || V.listening) { V.speak(e.text); V.flush(); } } }
+  else if (e.type === "news") { line("note", e.text); if (live && document.hidden) missed = true; if (live && !document.hidden) { open(true); if (V.on || V.listening) { V.speak(e.text); V.flush(); } } }
+  else if (e.type === "own") { over(); line("said own", e.text); if (live) aside(e); }
+  else if (e.type === "memory") { over(); kept(e); }
+  else if (e.type === "wiped") { log.replaceChildren(); over(); past.hidden = true; open(false); }
   else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message); V.flush(); } }
-  else if (e.type === "end") { if (here && aloud) V.flush(); bubble = null; if (live) mine = false; }
+  else if (e.type === "end") { if (here && aloud) V.flush(); over(); if (live) mine = false; }
 };
 
 /* ---------- asking the server ---------- */
@@ -84,7 +103,9 @@ const poll = async () => {
   if (asking) return soon(80);
   asking = true; const before = sent;
   try {
-    const got = await api("chat?after=" + after), live = !first; failed = 0;
+    // `here`: somebody is looking, and is not in the middle of saying or writing something.
+    const here = !document.hidden && !V.taking && !V.hearing && !V.speaking && !U.input.value;
+    const got = await api("chat?after=" + after + (here ? "&here=1" : "")), live = !first; failed = 0;
     if (got.last < after) { after = 0; log.replaceChildren(); first = true; soon(0); return; } // the server started anew
     for (const e of got.events) { after = e.seq; event(e, live); }
     if (first) { first = false; for (const [id, foot] of cards) if (id !== got.task && foot.querySelector("button")) foot.replaceChildren(el("small", "", "Artıq gözləmir.")); past.hidden = !log.childElementCount; }
@@ -119,7 +140,7 @@ const edge = () => {
   const p = line("note", "Azərbaycan səsi açılmadı: Microsoft Edge və internet lazımdır. "), b = el("button", "", "Edge-də aç"); b.type = "button"; p.append(b);
   b.onclick = async () => { try { await api("edge", {}); p.textContent = "Edge pəncərəsi açıldı."; } catch (x) { p.textContent = x.message; } };
 };
-const inform = () => { if (V.told) return; V.told = true; note("Mikrofondan gələn səs yalnız bu kompüterdə mətnə çevrilir və saxlanmır. Həmin mətn Claude-a gedir. " + (V.local() ? "Cavabı da bu kompüterdəki səs oxuyur." : "Cavabın mətni isə oxunmaq üçün Microsoft-a gedir.")); };
+const inform = () => { if (V.told) return; V.told = true; note("Mikrofondan gələn səs yalnız bu kompüterdə mətnə çevrilir və saxlanmır. Həmin mətn Claude-a gedir, son söhbət bu kompüterdə yadda qalır. " + (V.local() ? "Cavabı da bu kompüterdəki səs oxuyur." : "Cavabın mətni isə oxunmaq üçün Microsoft-a gedir.")); };
 const speaker = async (on) => { if (on) { const ok = await V.ready(); inform(); if (!ok) { edge(); return; } } V.on = on; face(); };
 loud.onclick = () => speaker(!V.on);
 // Which voice speaks. A chosen one says its name at once.

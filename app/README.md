@@ -9,7 +9,14 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `web/commands.js` — qısa əmrlərin mənası. `web/control.js` — başın altındakı sətir: dəqiq qısa əmri özü edir, qalanını söhbətə verir.
 - `chat.py`, `web/chat.js` — AETHER ilə söhbət. Açıq qalan Claude CLI (Sonnet, aləti yoxdur) cavab verir, `@@ {...}` sətirləri ilə fayl axtarır,
   oxuyur, nəsə göstərir. Bağlı fayllar bağlı qalır, mətn `redact`-dan keçir. Agentə tapşırıq yalnız kart olur, onu istifadəçi göndərir.
-  Söhbət diskə yazılmır, server bağlananda itir.
+  Modelə [vəziyyət], [yaddaş] və [hadisə] bloklarını proqram yazır.
+- `memory.py`, `web/memory.js` — yaddaş: qeydlər (ən çox 100), xatırlatmalar (`when`) və son söhbətin 24 sətri, `data/memory.json`-da (Git-də yoxdur).
+  Model `remember`, `remind`, `forget` yazır, istifadəçi hamısını «Yaddaş» pəncərəsində görür (`GET/POST /api/memory`). Açara oxşayan mətn yazılmır.
+  Model indicə fayl və ya agent cavabı oxuyubsa, yaddaşa yalnız istifadəçi istəyəndə yazılır: oxunan mətn özünü yaddaşa sala bilməsin.
+- `watch.py` — təşəbbüs. 3 saniyədən bir baxır: vaxtı çatan xatırlatma, bitən agent, düşən və ya düzələn xidmət (15 dəqiqədən bir yoxlanır),
+  yaxınlaşan tarix (14, 7, 3, 1, 0 gün), 6 saatdan sonra salam. `Chat.wonder` hadisəni modelə verir, o vaxt model yalnız baxa bilər, heç nə açmır,
+  kart qoymur. Səhifə öndə deyilsə, istifadəçi yazır və ya danışırsa, gözləyir. Gündə ən çox 14 dəfə, sonra hazır cümlə deyilir. Test: `app.test_memory`.
+  Sınaq üçün `AETHER_DATA` başqa məlumat qovluğu göstərir.
 - `ear.py`, `ear_worker.py`, `web/voice.js` — səs. Mikrofon səhifədə cümlələrə bölünür, bu kompüterdəki faster-whisper mətnə çevirir, səs
   saxlanmır. Model `data/ear/model` (hasan0v/whisper-turbo-az-ct2, Apache-2.0), videokart kitabxanası `data/ear/cuda` (nvidia-cublas-cu12 12.9.2.10);
   bunlar Git-də yoxdur. Kart olmasa prosessorda, model olmasa ümumi `small` ilə işləyir. Oxuyan səslər: `mouth.py`.

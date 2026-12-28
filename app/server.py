@@ -37,10 +37,12 @@ import endir  # noqa: E402  the download part of CORTEX
 import fileapi  # noqa: E402
 import izle  # noqa: E402  only its cheap look at names, sizes and dates
 import master  # noqa: E402
+import memory  # noqa: E402
 import rest  # noqa: E402
 import nexus as services  # noqa: E402
 import mouth  # noqa: E402
 import speaker  # noqa: E402
+import watch  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = 47700
@@ -94,7 +96,7 @@ class Map:
                     "local": "", "key": "", "open": "/o/", "core": 1, "rootName": build.ROOT.name,
                 })
                 head, _, tail = page.rpartition("</body>")
-                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "root.js", "control.js", "agents.js", "files.js", "nexus.js", "audit.js", "voice.js", "chat.js"))
+                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "root.js", "control.js", "agents.js", "files.js", "nexus.js", "audit.js", "voice.js", "chat.js", "memory.js"))
                 page = head + f"<script>window.aetherSayings={sayings()};</script>\n" + scripts + "</body>" + tail
                 self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1) \
                     .replace("<header><h1>CORTEX</h1>", "<header><h1>AETHER</h1>", 1)
@@ -226,6 +228,8 @@ class Handler(endir.Handler):
         path = urlsplit(self.path).path
         if path == "/api/chat":
             return self.answer(lambda: self.server.chat.decide(body) if "task" in body else self.server.chat.say(body))
+        if path == "/api/memory":
+            return self.answer(lambda: self.server.chat.recall(body))
         if path == "/api/warm":
             return self.answer(self.server.chat.warm)
         if path == "/api/hush":
@@ -270,7 +274,9 @@ class Handler(endir.Handler):
         if what == "chat":
             after = query.get("after", ["0"])[0]
             if after.isascii() and after.isdigit() and len(after) < 9:
-                return self.answer(lambda: self.server.chat.since(int(after)))
+                return self.answer(lambda: self.server.chat.since(int(after), "here" in query))
+        if what == "memory":
+            return self.answer(self.server.chat.memory.view)
         if what == "speaker":
             for key, ask in (("next", self.server.speaker.next), ("after", self.server.speaker.since)):
                 number = query.get(key, [""])[0]
@@ -395,7 +401,8 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.files = fileapi.Files(server.agents.write, files)
     server.nexus = nexus or services.Nexus()
     server.audit = audit or auditpulse.Audit()
-    server.chat = chat.Chat(chat.Tools(server, PLAIN, inside), brain)
+    server.chat = chat.Chat(chat.Tools(server, PLAIN, inside), brain, memory.Memory((Path(journal).parent if journal else build.DATA) / "memory.json"))
+    server.chat.watch = watch.Watch(server.chat, server)
     server.ear = ear.Ear(lambda: [c["name"] for c in server.agents.mine()] + [g["name"] for g in server.map.groups])
     server.mouth = mouth.Mouth()
     server.speaker = speaker.Speaker(lambda: open_in(EDGE, *speaker.arguments(server.address() + "&speaker", server.server_port)))
@@ -456,6 +463,7 @@ def main():
             time.sleep(0.25)
     server.token = token or server.token
     server.map.current()
+    server.chat.watch.start()
     url = server.address()
     print(f"AETHER işləyir. Xəritədəki qovluq: {build.ROOT}\n{url}\nBağlamaq üçün bu pəncərəni bağlayın.", flush=True)
     if not a.no_open and not again:

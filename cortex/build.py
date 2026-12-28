@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE.parent / "data"  # AETHER's journal: not shown and not watched
+DATA = Path(os.environ.get("AETHER_DATA") or HERE.parent / "data").resolve()  # AETHER's journal and memory: not shown and not watched
 # The folder the map shows: the path written in root.txt beside this file, else the folder above (AETHER).
 _CHOSEN = HERE / "root.txt"
 ROOT = Path(_CHOSEN.read_text(encoding="utf-8-sig").strip()).resolve() if _CHOSEN.is_file() else HERE.parent

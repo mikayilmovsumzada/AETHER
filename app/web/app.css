@@ -265,6 +265,16 @@ body:has(#fs.wide) #cmd,body:has(#fs.wide) #tools,body:has(#fs.wide) #shapes{dis
 #voices .folder{display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:2px;text-align:left;font-size:12.5px}
 #voices .folder small{display:block;margin-top:2px;font-size:11px;color:var(--soft)}#voices button:hover,#voices .folder[aria-pressed=true]{border-color:var(--pulse)}
 #voices .check{display:flex;align-items:center;gap:8px;margin-top:10px;padding:4px 2px;font-size:12.5px}#voices .check input{width:16px;height:16px;accent-color:var(--pulse)}#voices .check input:disabled+span{opacity:.5}
+#memory{background:#060a09;width:360px;max-width:calc(100vw - 24px);max-height:min(560px,calc(100vh - 140px));left:50%;transform:translateX(-50%);overflow:auto;padding:12px 14px;z-index:30;font-size:13px}#memory[hidden]{display:none}
+#memory header{display:flex;justify-content:space-between;align-items:center}#memory .title{font-size:14px;font-weight:600}#memory header button{width:28px;height:28px;text-align:center;color:var(--soft)}
+#memory ul{list-style:none;margin:6px 0 0;padding:0}#memory li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}
+#memory li div{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45}#memory li small{display:block;margin-top:2px;font-size:11px;color:var(--soft)}#memory .gone span{text-decoration:line-through;color:var(--soft)}
+#memory p{margin:8px 0 0;font-size:11.5px;line-height:1.5;color:var(--soft)}#memory .status{color:var(--pulse)}#memory .status:empty{display:none}
+#memory li button,#memory .foot button{padding:4px 11px;border:1px solid var(--line);border-radius:2px;font-size:12px;flex:none}#memory li button:hover,#memory .foot button:hover{border-color:var(--pulse)}
+#memory .check{display:flex;align-items:center;gap:8px;margin-top:12px}#memory .check input{width:16px;height:16px;accent-color:var(--pulse)}#memory .foot{margin-top:10px}
+#talk header #t-memory{width:auto;margin-left:auto;padding:0 10px;border-radius:2px;font-size:11.5px}
+#t-log .step button{padding:1px 8px;border:1px solid var(--line);border-radius:2px;font-size:11px;color:var(--ink)}#t-log .step button:hover{border-color:var(--pulse)}
+#t-log .own{border-left:2px solid var(--pulse);padding-left:9px}
 #talk{border-bottom:1px solid var(--line)}
 #talk header{display:flex;justify-content:space-between;align-items:center;padding:3px 2px 0 10px;font-size:11.5px;color:var(--soft)}
 #talk header button{width:28px;height:28px;border-radius:50%;text-align:center;color:var(--soft)}

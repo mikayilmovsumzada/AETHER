@@ -14,6 +14,7 @@ const V = window.aetherVoice = {
   get metal() { return saved.metal !== false; }, set metal(v) { saved.metal = !!v; save(); },
   get told() { return !!saved.told; }, set told(v) { saved.told = v; save(); },
   listening: false, hearing: false, speaking: false, level: 0,
+  get taking() { return !!take; }, // the person is saying something right now
   change() {}, heard() {}, problem() {}, held: () => false, // the chat puts its own here
 };
 
@@ -86,6 +87,12 @@ const byEdge = (u, said) => {
 };
 V.voices = async () => { await near.look(); return [...near.names.map((name) => ({ name, own: true, on: near.name === name })), ...EDGE.map((name) => ({ name, own: false, on: !near.name && edgeName() === name }))]; };
 V.local = () => !!near.name;
+// Whether the page may sound without having been touched: a word of its own can come before the first click.
+V.free = async () => {
+  if (navigator.userActivation?.hasBeenActive) return true;
+  near.ctx ||= new AudioContext(); if (near.ctx.state !== "running") await Promise.race([near.ctx.resume(), new Promise((r) => setTimeout(r, 900))]);
+  return near.ctx.state === "running";
+};
 V.ready = async () => (!EDGE.includes(saved.name) && await near.look(true)) || edge();
 // The voices read every letter the Azerbaijani way, so foreign words are given to them by their sound (app/oxunus.txt).
 const SOUNDS = window.aetherSayings || {}, small = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());

@@ -236,7 +236,7 @@ class MainWindow : PageWindow {
             Task<string> address = Serve();
             CoreWebView2Environment.SetLoaderDllFolderPath(Program.Lib);
             Directory.CreateDirectory(data);
-            CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions { Language = "az" });
+            CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions { Language = "az", AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required" });
             await Ready(environment);
             view.CoreWebView2.ProcessFailed += Failed;
             view.CoreWebView2.NavigationCompleted += delegate { wait.Visible = false; view.Visible = true; if (ContainsFocus || ActiveForm == this) view.Focus(); };

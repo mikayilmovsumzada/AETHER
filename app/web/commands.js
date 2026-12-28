@@ -22,6 +22,7 @@ const parse = (text) => {
   if (/^(ac |goster )?(fayllar|fayllari|fayl paneli|fayl panelini)( ac| goster)?$/.test(all)) return { do: "files" };
   if (/^(ac |goster )?(nexus(-?u)?|xidmetler(i)?)( ac| goster)?$/.test(all)) return { do: "nexus" };
   if (/^(esas )?(qovluq|qovlugu)( deyis| sec)?$/.test(all) || all === "deyis qovlugu") return { do: "root" };
+  if (/^(ac |goster )?(yaddas(i|ini|in)?)( ac| goster)?$/.test(all)) return { do: "memory" };
   if (all === "geri" || all === "hamisi" || all === "sifirla") return { do: "home" };
   if (SHAPES.includes(all) || all === "cortex") return { do: "shape", shape: all === "cortex" ? 1 : SHAPES.indexOf(all) };
   for (const [name, verbs] of Object.entries(VERBS)) {
