@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -58,6 +59,18 @@ class MouthTest(unittest.TestCase):
 
     def say(self, text, **more):
         return self.mouth.say({"text": text, "name": "Etherion 1.0", "metal": True, **more})
+
+    def test_asking_whether_it_is_ready_does_not_wait_for_a_sentence(self):
+        self.mouth = self.make("import time\ntime.sleep(3)\n" + PRETEND)  # its model is loading
+        saying = threading.Thread(target=self.say, args=("salam",))
+        saying.start()
+        while not self.mouth.lock.locked():
+            time.sleep(0.01)
+        began = time.monotonic()
+        got = self.mouth.wake()
+        self.assertLess(time.monotonic() - began, 1)
+        self.assertEqual((got["cold"], bool(got["voices"]), saying.is_alive()), (False, True, True))
+        saying.join()
 
     def test_newest_version_comes_first(self):
         self.assertEqual(self.mouth.names(), ["Etherion 1.10", "Etherion 1.9", "Etherion 1.0", "Etherial 1.0", "Başqa"])

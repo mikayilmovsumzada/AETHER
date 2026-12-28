@@ -44,9 +44,13 @@ class Ear:
 
     def wake(self):
         """Loads the model before the first word. Says whether it still has to load, which takes some seconds."""
-        with self.lock:
+        if not self.lock.acquire(blocking=False):
+            return {"cold": False}  # at work, perhaps still loading for its first sentence: who only asks must not wait for that
+        try:
             cold = self.process is None or self.process.poll() is not None
             self.open()
+        finally:
+            self.lock.release()
         return {"cold": cold}
 
     def hear(self, raw):
