@@ -65,7 +65,7 @@ const fillEfforts = () => {
 const place = () => info?.folders.find((f) => f.path === folder.value);
 const can = (what) => { const m = provider()?.models.find((x) => x.id === model.value); return what === "write" ? !!m?.write && place()?.uncommitted != null : what === "work" ? !!m?.work : what === "read"; };
 const mode = () => can(saved.mode) ? saved.mode : "read";
-const shut = () => !!place()?.closed && !provider()?.closes;
+const shut = () => !!place()?.closed && !provider()?.closes?.includes(mode());
 const fillMode = () => {
   const edits = form.dataset.view === "edit";
   // A card may already ask for a way of working that the agent does not have yet; until then it only reads.
@@ -76,9 +76,9 @@ const fillMode = () => {
   const outside = saved.provider === "codex" ? " Codex bu rejimdə nüsxədən kənardakı faylları da oxuya bilər." : "";
   $("a-send").disabled = !edits && (!provider()?.available || shut());
   const left = place()?.uncommitted;
-  $("a-note").textContent = shut() ? "Bu qovluqda açar və ya .env faylı var. Agentlər onlardan hələ qorunmadığı üçün burada işə salınmır."
+  $("a-note").textContent = shut() ? "Bu qovluqda açar və ya .env faylı var. Burada yalnız Claude, «Sərbəst iş» rejimində işləyir: o, həmin faylları açmır, əmrlər isə sizin təsdiqinizi gözləyir."
     : saved.mode === "work" && !can("work") ? "Sərbəst iş rejimi hələ hazır deyil: agent indi yalnız oxuyur və cavab yazır."
-    : mode() === "work" ? "Agent bu qovluqda özü işləyir. Push, deploy, paylaşım, silmə və quraşdırma üçün sizdən soruşur." + (place()?.uncommitted == null ? " Bu qovluqda Git yoxdur, ona görə işi geri qaytarmaq olmayacaq." : " Sonra işi geri qaytara bilərsiniz.")
+    : mode() === "work" ? (place()?.closed ? "Agent bu qovluqda özü işləyir. Açar və .env faylları ondan bağlıdır, ona görə əmrləri sizdən soruşur." : "Agent bu qovluqda özü işləyir. Push, deploy, paylaşım, silmə və quraşdırma üçün sizdən soruşur.") + (place()?.uncommitted == null ? " Bu qovluqda Git yoxdur, ona görə işi geri qaytarmaq olmayacaq." : " Sonra işi geri qaytara bilərsiniz.")
     : mode() === "write"
     ? "Agent ayrıca nüsxədə işləyir. Siz qəbul etməyincə fayllarınız dəyişmir." + (left ? ` Nüsxə son commit-dən götürülür: ${left} commit edilməmiş dəyişiklik orada olmayacaq.` : "") + outside
     : "Yalnız oxuma: heç nəyi dəyişə bilməz. Oxuduğu mətn modelə göndərilir.";
@@ -364,7 +364,7 @@ const seen = (g) => {
 };
 const computer = (data, sum, box, opened) => {
   sum.append(el("p", "big", `${num(data.count)}${data.more ? "+" : ""} dəyişiklik`), el("p", "step", `AuditPulse izləyir: ${data.watched.map(name).join(", ") || "heç bir qovluq"}. Qalan qovluqlar burada görünmür.`));
-  const a = el("a", "step", "AuditPulse-u aç"); a.href = "http://localhost:8088/"; a.target = "_blank"; a.rel = "noreferrer"; sum.append(a);
+  const a = el("button", "step", "Audit səhifəsini aç"); a.type = "button"; a.onclick = () => window.aetherAudit?.open(); sum.append(a);
   let last = "";
   data.groups.forEach((g) => { const d = day(g.ts); if (d !== last) box.append(el("h3", "", last = d)); const e = seen(g); e.open = opened.has(e.dataset.id); box.append(e); });
   if (!data.groups.length) box.append(el("p", "step", "Bu müddətdə dəyişiklik olmayıb."));
@@ -406,7 +406,7 @@ const open = async (cmd) => {
   // The project that was being looked at is the natural folder for the task.
   const g = B.groups[B.state.grp], f = B.files[B.state.sel], near = f ? f.p.split("/").slice(0, -1)[0] : g?.dir?.split("/")[0];
   if (B.busy) B.clear();
-  window.aetherNexus?.close(); window.aetherFiles?.close();
+  window.aetherNexus?.close(); window.aetherAudit?.close(); window.aetherFiles?.close();
   const first = panel.hidden;
   panel.hidden = false; document.body.classList.add("side"); if (first) B.reframe();
   if (cmd?.src) saved.src = cmd.src;
@@ -423,7 +423,7 @@ $("a-close").onclick = close;
 new MutationObserver(() => { if (!document.querySelector("#info").hidden) close(); }).observe(document.querySelector("#info"), { attributes: true, attributeFilter: ["hidden"] });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.stopImmediatePropagation(); document.activeElement?.blur(); if (review) closeReview(); else close(); } }, true);
 
-window.aetherAgents = { open, close };
+window.aetherAgents = { open, close, wake };
 // The map reloads when files change; not under someone's fingers.
 window.aetherHold = () => !!review || panel.contains(document.activeElement) && document.activeElement !== document.body;
 

@@ -1,20 +1,23 @@
 """NEXUS: is everything the user runs still running? It only looks; it never changes a service.
 
 What to look at is listed in nexus.json. A node has one of: `http` (an address), `port` (host:port), `tasks` (names of
-Windows tasks in \\NexusWeb\\), `until` (a date), or `closed` (why it cannot be checked, shown as it is).
+Windows tasks in \\NexusWeb\\), `until` (a date), `worker` (a Cloudflare Worker without an address: its run counts), `log` (a file
+in the home folder with lines like "2026-12-25T11:23:09 sent name"), or `closed` (why it cannot be checked, shown as it is).
 Each check gives a state: ok, warn, bad, or none (not known).
 """
 import fnmatch
 import http.client
 import json
 import os
+import re
+import shutil
 import socket
 import ssl
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -70,6 +73,78 @@ def look_port(address):
     except OSError:
         return result("bad", "cavab vermir", ("Ünvan", address), offline=True)
     return result("ok", "işləyir", ("Ünvan", address))
+
+
+def ago(seconds):
+    minutes = max(0, int(seconds // 60))
+    return "indicə" if minutes < 1 else f"{minutes} dəq əvvəl" if minutes < 60 else f"{minutes // 60} saat əvvəl" if minutes < 1440 else f"{minutes // 1440} gün əvvəl"
+
+
+def cf(*words):
+    """Asks Cloudflare through the user's own signed-in `cf`. AETHER never sees its token."""
+    name = "cf.cmd" if os.name == "nt" else "cf"
+    # It may have been installed after AETHER started, when the search path was read already.
+    exe = shutil.which(name) or shutil.which(name, path=str(Path(os.environ.get("APPDATA", "?"), "npm")))
+    if not exe:
+        raise FileNotFoundError(name)
+    try:
+        done = subprocess.run([exe, *words], capture_output=True, timeout=40, stdin=subprocess.DEVNULL, cwd=Path.home(),
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+ACCOUNT = []  # found once
+
+
+def look_worker(name, ask=cf):
+    """A bot that only runs by the clock: Cloudflare's statistics say when it last ran and whether it failed."""
+    if not re.fullmatch(r"[a-z0-9-]{1,63}", name):
+        return result("none", "ad yanlışdır")
+    if not ACCOUNT:
+        try:
+            ACCOUNT.extend(re.findall(r"\b[0-9a-f]{32}\b", ask("accounts", "list") or "")[:1])
+        except FileNotFoundError:
+            return result("none", "cf quraşdırılmayıb", ("Həlli", "PowerShell-də «npm install -g cf», sonra «cf auth login» yazın"))
+    if not ACCOUNT:
+        return result("none", "Cloudflare girişi yoxdur", ("Həlli", "PowerShell-də «cf auth login» yazın"))
+    now = datetime.now(timezone.utc)
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    try:
+        said = ask("sql", "query", "SELECT status, sum(sampleInterval) AS n, APPROX_MAX(timestamp) AS last FROM events.workersInvocations "
+                   f"WHERE scriptName = '{name}' GROUP BY status FORMAT JSON", "--scope-account", ACCOUNT[0],
+                   "--time-since", (now - timedelta(hours=24)).strftime(stamp), "--time-until", now.strftime(stamp))
+        rows = [(r["status"], int(r["n"]), datetime.strptime(r["last"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)) for r in json.loads(said)["data"]]
+    except (TypeError, ValueError, KeyError, FileNotFoundError):
+        ACCOUNT.clear()
+        return result("none", "Cloudflare cavab vermədi")
+    if not rows:
+        return result("bad", "24 saatdır işləməyib")
+    total, wrong = sum(n for _, n, _ in rows), sum(n for s, n, _ in rows if s != "success")
+    last = max(t for *_, t in rows)
+    good = max((t for s, _, t in rows if s == "success"), default=None)
+    gone = (now - last).total_seconds()
+    lines = [("Son işləmə", f"{day(last.astimezone())} {last.astimezone():%H:%M}"), ("Son 24 saat", f"{total} işləmə, {wrong} xəta")]
+    if gone > 1800:  # it runs every minute; the statistics come some minutes late
+        return result("bad", f"dayanıb, son dəfə {ago(gone)}", *lines)
+    if good is None or (last - good).total_seconds() > 600:
+        return result("bad", "xəta ilə işləyir", *lines)
+    return result("ok", f"işləyir, {ago(gone)}", *lines)
+
+
+def look_log(path):
+    """When the last message went out, from the sender's own log. Its other lines are not shown."""
+    try:
+        with (Path.home() / path).open("rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 20000))
+            found = re.findall(r"(?m)^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) (sent|FAIL)\b", f.read().decode("utf-8", "replace"))
+        when, how = found[-1]
+        when = datetime.fromisoformat(when)
+    except (OSError, ValueError, IndexError):
+        return result("none", "hələ mesaj göndərilməyib")
+    line = ("Son mesaj", f"{day(when)} {when:%H:%M}")
+    return result("ok", f"son mesaj {day(when)}", line) if how == "sent" else result("bad", "son mesaj getməyib", line)
 
 
 def look_until(text):
@@ -132,7 +207,7 @@ def look_tasks(tasks):
 class Nexus:
     def __init__(self, config=CONFIG, looks=None):
         self.config = Path(config)
-        self.looks = {"http": look_http, "port": look_port, "tasks": windows_tasks, **(looks or {})}
+        self.looks = {"http": look_http, "port": look_port, "worker": look_worker, "log": look_log, "tasks": windows_tasks, **(looks or {})}
         self.lock = threading.Lock()
         self.busy, self.time, self.data, self.error, self.since = False, 0, None, "", {}
 
@@ -190,7 +265,7 @@ class Nexus:
             out.append({
                 "id": node["id"], "zone": node["zone"], "name": node["name"], "about": node.get("about", ""),
                 "open": link if urlsplit(link).scheme in ("http", "https") else "", "state": state, "text": got["text"],
-                "rows": got["rows"], "since": since if changed else None,
+                "rows": got["rows"], "view": node.get("view", ""), "since": since if changed else None,
             })
         ids = {node["id"] for node in out}
         return {"zones": config["zones"], "nodes": out, "links": [x for x in config["links"] if x[0] in ids and x[1] in ids]}
@@ -203,7 +278,7 @@ class Nexus:
     def check(self, node):
         if "until" in node:
             return look_until(node["until"])
-        for kind in ("http", "port"):
+        for kind in ("http", "port", "worker", "log"):
             if kind in node:
                 got = self.looks[kind](node[kind])
                 # One lost packet is not an outage.

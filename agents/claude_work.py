@@ -1,4 +1,8 @@
-"""Claude Code stream-json with a local permission host."""
+"""Claude Code stream-json with a local permission host.
+
+Every tool call is asked here first, so protected files (.env, keys, databases) may lie in the folder: they cannot be read,
+searched or changed, a folder that holds one is not searched as a whole, and any command there waits for the user.
+"""
 
 import json
 import os
@@ -11,7 +15,7 @@ from pathlib import Path
 from threading import Lock
 
 from . import read_cli
-from .direct import Direct, command_allowed, local_command, snapshot, target
+from .direct import Direct, command_allowed, local_command, names_closed, snapshot, target
 from .errors import AetherError
 
 _TOOLS = ("Read", "Grep", "Glob", "Write", "Edit", "Bash")
@@ -75,7 +79,7 @@ def _git_status(root, options, paths):
                        "--ignore-submodules=all", *options, "--", *paths])
 
 
-def _readonly(root, command, scan=lambda path: snapshot(path, collect=False)):
+def _readonly(root, command, scan=lambda path: snapshot(path, collect=False, closed=[])):
     """Accept literal words only. Rebuild the approved command against the run's original cwd."""
     if not re.fullmatch(r"[\w./=-]+(?: [\w./=-]+)*", command):
         return None
@@ -126,25 +130,40 @@ def arguments(executable, model, effort):
 
 
 class ClaudeWork(Direct):
+    keeps_out = True
+
     def __init__(self, run, lock):
         super().__init__(run, lock)
-        self.checked = {}  # folder: when its check began
+        self.checked = {}  # folder: when its check began, and the protected names found in it
         self.commands = set()  # allowed commands that have not returned yet
         self.version = 0  # changes whenever an earlier check stops being valid
         self.scan_lock = Lock()
 
     def _scan(self, path):
-        """Look for links and closed files below a folder. File tools cannot create them, so a clean answer is
-        kept until a command is allowed or returns, or it becomes old."""
+        """Refuse links below a folder and give the protected names there, relative to the work folder. File tools
+        cannot create either, so an answer is kept until a command is allowed or returns, or it becomes old."""
         began = time.monotonic()
         with self.scan_lock:
-            if any(began - when < _RECHECK and path.is_relative_to(done) for done, when in self.checked.items()):
-                return
+            for done, (when, names) in self.checked.items():
+                if began - when < _RECHECK and path.is_relative_to(done):
+                    return [name for name in names if (self.cwd / name).is_relative_to(path)]
             version = self.version
-        snapshot(path, collect=False)
+        found = []
+        snapshot(path, collect=False, closed=found)
+        found = [(path / name).relative_to(self.cwd).as_posix() for name in found]
         with self.scan_lock:
             if version == self.version and not self.commands:
-                self.checked[path] = began
+                self.checked[path] = (began, found)
+        return found
+
+    def _elsewhere(self, path, closed):
+        """What to search instead of a folder that holds protected files."""
+        base = path.relative_to(self.cwd).as_posix().removeprefix(".")
+        inside = [name[len(base) + 1 if base else 0:].split("/")[0] for name in closed]
+        with os.scandir(path) as entries:
+            clean = sorted(e.name for e in entries if e.is_dir(follow_symlinks=False) and e.name not in (*inside, ".git", "node_modules"))
+        return ("This folder contains protected files, so it is not searched as a whole. "
+                + (f"Search these inside it instead: {', '.join(clean[:30])}. " if clean else "") + "A single file can also be searched.")
 
     def _command(self, started=None, returned=None):
         with self.scan_lock:
@@ -161,9 +180,9 @@ class ClaudeWork(Direct):
         name = request.get("tool_name")
         inputs = request.get("input")
 
-        def respond(allow):
+        def respond(allow, why="Permission denied. Do not retry this action."):
             result = ({"behavior": "allow", "updatedInput": inputs} if allow else
-                      {"behavior": "deny", "message": "Permission denied. Do not retry this action."})
+                      {"behavior": "deny", "message": why})
             self.send({"type": "control_response", "response": {
                 "subtype": "success", "request_id": request_id, "response": result,
             }})
@@ -187,10 +206,20 @@ class ClaudeWork(Direct):
                 if safe:
                     inputs = {**inputs, "command": safe}
                     return respond(True)
-            if local_command(self.cwd, tuple(command.split(" "))):
+            try:
+                closed, sure = self._scan(self.cwd), True
+            except (AetherError, OSError, ValueError, RuntimeError):
+                closed, sure = [], False  # A link or a folder that cannot be looked into: nothing runs without a question.
+            if names_closed(command, closed):
+                return respond(False)
+            if sure and not closed and local_command(self.cwd, tuple(command.split(" "))):
                 return run(True)
+            # Whatever runs here can open every file of the folder, tests too. Only the person can judge that.
+            keys = sorted({name.rsplit("/", 1)[-1] for name in closed if "node_modules/" not in name})
+            warning = (f"DİQQƏT: qovluqda bağlı fayllar var ({', '.join(keys[:4])}{' və s.' if len(keys) > 4 else ''}). "
+                       "Bu əmr onları oxuya bilər.\n") if closed else ""
             return self.confirm(request_id, "command",
-                                f"Əmr sistemdə işləyəcək, şəbəkəyə və başqa qovluqlara çıxa bilər.\n{command}",
+                                f"{warning}Əmr sistemdə işləyəcək, şəbəkəyə və başqa qovluqlara çıxa bilər.\n{command}",
                                 run)
 
         if name == "Glob" and not _relative_glob(inputs.get("pattern")):
@@ -203,7 +232,9 @@ class ClaudeWork(Direct):
             if name in ("Glob", "Grep"):
                 if path.is_dir():
                     # Recheck links introduced after the launch scan, including below wildcards.
-                    self._scan(path)
+                    closed = self._scan(path)
+                    if closed and name == "Grep":
+                        return respond(False, self._elsewhere(path, closed))
                 elif name == "Glob" or not path.is_file():
                     return respond(False)
                 # A prior approved shell command may have changed Claude's working directory.

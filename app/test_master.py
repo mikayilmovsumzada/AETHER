@@ -29,7 +29,7 @@ class MasterTest(unittest.TestCase):
         for name in ("APPDATA", "LOCALAPPDATA"):
             master.os.environ.pop(name, None)
         self.runs = []
-        fake = mock.Mock(runs=lambda: self.runs, providers=lambda: [{"id": "claude", "closes": True, "models": []}])
+        fake = mock.Mock(runs=lambda: self.runs, providers=lambda: [{"id": "claude", "closes": ["read", "work"], "models": []}])
         self.agents = agentapi.Agents(self.home / "data" / "journal.jsonl", fake)
         self.answer, self.root_txt = "", self.home / "root.txt"
         self.master = master.Master(self.agents, self.root_txt, lambda start: self.answer)

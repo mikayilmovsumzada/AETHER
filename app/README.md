@@ -6,13 +6,19 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 
 - `server.py` — yalnız 127.0.0.1. Hər açılışda yeni açar (kukidə saxlanılır), `Host` yoxlanışı, bağlı fayllar verilmir.
 - `web/head.js` — profildən rəqəmsal baş, içində CORTEX-in beyin görünüşü (kodla qurulur, model faylı yoxdur). Sakit halda baş yanır, klikləyəndə baş sönür, beyindəki fayllar yanır. `aetherHead.set("idle" | "listening" | "thinking")`.
-- `web/commands.js` — əmrin mənası (səs də bura veriləcək). `web/control.js` — başın altındakı əmr sətri.
+- `web/commands.js` — qısa əmrlərin mənası. `web/control.js` — başın altındakı sətir: dəqiq qısa əmri özü edir, qalanını söhbətə verir.
+- `chat.py`, `web/chat.js` — AETHER ilə söhbət. Açıq qalan Claude CLI (Sonnet, aləti yoxdur) cavab verir, `@@ {...}` sətirləri ilə fayl axtarır,
+  oxuyur, nəsə göstərir. Bağlı fayllar bağlı qalır, mətn `redact`-dan keçir. Agentə tapşırıq yalnız kart olur, onu istifadəçi göndərir.
+  Söhbət diskə yazılmır, server bağlananda itir.
+- `ear.py`, `ear_worker.py`, `web/voice.js` — səs. Mikrofon səhifədə cümlələrə bölünür, bu kompüterdəki faster-whisper mətnə çevirir, səs
+  saxlanmır. Model `data/ear/model` (hasan0v/whisper-turbo-az-ct2, Apache-2.0), videokart kitabxanası `data/ear/cuda` (nvidia-cublas-cu12 12.9.2.10);
+  bunlar Git-də yoxdur. Kart olmasa prosessorda, model olmasa ümumi `small` ilə işləyir. Oxuyan səslər Edge-dəndir (Babək, Banu), ona görə pəncərə əvvəlcə Edge-də açılır.
 - `agentapi.py` + `web/agents.js` — agent paneli (M2): agent, model, effort, qovluq seçimi, canlı cavab, dayandırma. Oxuma və yazma rejimi.
   Yazmada sorğulara `POST /api/approve` cavab verir; qərarlar jurnala düşür, dəyişikliyin mətni yox.
   Jurnal `data/journal.jsonl`-dədir (tapşırığın ilk sətri, model, nəticə, token sayı; cavab saxlanmır). `POST` yalnız bu səhifədən qəbul olunur.
 - `cards.py` — istifadəçinin agentləri (ad, qovluq, model, daimi təlimat), `data/agents.json`-da. `POST /api/card` saxlayır və ya silir.
   Sərbəst işdə (`work`) bir qovluğa eyni anda bir agent buraxılır, qalanları `agentapi`-də növbədə gözləyir. `holds_closed()` açar olan
-  qovluqda agenti saxlayır (agent `closes: true` deməyincə).
+  qovluqda agenti saxlayır, əgər provayderin `closes` siyahısında həmin rejim yoxdursa (indi yalnız Claude, `work`).
 - `master.py` + `web/root.js` — əsas qovluq (`GET /api/roots`, `POST /api/root`). Seçim `cortex/root.txt`-yə yazılır, server yenidən açılmır. Səhifə yalnız
   əvvəl açılmış qovluğu (`data/folders.json`) adla seçə bilər, yenisi Windows-un öz pəncərəsindən gəlir. Agent işləyəndə və ya növbədə iş olanda keçid olmur.
   Hər əsas qovluğun öz agentləri var (kartda `root`). Test: `app.test_master`.
@@ -30,7 +36,9 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 - `fileapi.py` + `web/files.js` — fayl paneli (M5): `GET /api/files`, `POST /api/propose` (plan, heç nə dəyişmir), `POST /api/apply`
   (yalnız son göstərilən plan, bir dəfə). `GET /api/trash` silinənləri göstərir, `POST /api/restore` köhnə yerinə qaytarır (üstünə yazmır). `GET /api/text` mətni açır (`why` doludursa, yalnız oxumaq olar). `write` əməliyyatında `seen` açılan mətnin işarəsidir: fayl bu arada dəyişibsə, plan qurulmur. Əməliyyatlar jurnala düşür. Test: `app.test_files`.
 - `audit.py` — jurnalın «Kompüter» səhifəsi (`GET /api/audit?days=`): AuditPulse-un (8088) hadisələrini oxuyur, eyni proqramın ardıcıl eyni işini bir sətrə yığır. Heç nə saxlamır. Test: `app.test_audit`.
+- `web/audit.js` — «Audit» səhifəsi: AuditPulse-un hamısı AETHER görünüşündə (`GET /api/pulse/{events,stats,meta}`). `POST /api/pulse` loqu təmizləyir
+  (`Audit.wipe`: tapşırığı dayandırır, iki faylı silir (boş fayl köhnə AuditPulse-u açılışda dayandırırdı), yenidən başladır; icazəni Windows özü istəyir).
 - `nexus.py` + `nexus.json` + `web/nexus.js` — NEXUS (M3): xidmətlərin siyahısı `nexus.json`-dadır, server onları yalnız yoxlayır
-  (sayt, port, Windows tapşırığı, bitmə tarixi). Səhifə açıq olanda 5 dəqiqədən bir təzələnir (`/api/nexus`). Token oxunmur.
+  (sayt, port, Windows tapşırığı, bitmə tarixi, `worker`: Cloudflare Worker-in son işləməsi istifadəçinin öz `cf` girişi ilə, `log`: son mesaj). Səhifə açıq olanda 5 dəqiqədən bir təzələnir (`/api/nexus`). Token oxunmur.
 - `test_server.py` — `python -B -m unittest app.test_server`.
 - Xəritə `cortex/`-dandır; səhifə yaddaşda qurulur, diskə yazılmır. İşə salmaq: `../AETHER.bat`.

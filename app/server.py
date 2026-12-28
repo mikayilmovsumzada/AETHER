@@ -28,6 +28,8 @@ sys.path[:0] = [str(APP.parent / "cortex"), str(APP.parent), str(APP)]
 import agentapi  # noqa: E402
 import audit as auditpulse  # noqa: E402
 import build  # noqa: E402
+import chat  # noqa: E402
+import ear  # noqa: E402
 import endir  # noqa: E402  the download part of CORTEX
 import fileapi  # noqa: E402
 import izle  # noqa: E402  only its cheap look at names, sizes and dates
@@ -75,6 +77,7 @@ class Map:
         self.lock = threading.Lock()
         self.seen = None
         self.page, self.version, self.files = "", "", frozenset()
+        self.listed, self.groups = [], []
 
     def current(self):
         with self.lock:
@@ -86,11 +89,14 @@ class Map:
                     "local": "", "key": "", "open": "/o/", "core": 1, "rootName": build.ROOT.name,
                 })
                 head, _, tail = page.rpartition("</body>")
-                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "root.js", "control.js", "agents.js", "files.js", "nexus.js"))
+                scripts = "".join(f"<script>{read(name)}</script>\n" for name in ("commands.js", "head.js", "root.js", "control.js", "agents.js", "files.js", "nexus.js", "audit.js", "voice.js", "chat.js"))
                 page = head + scripts + "</body>" + tail
-                self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1)
+                self.page = page.replace("</head>", f"<style>{read('app.css')}</style>\n</head>", 1).replace("<title>CORTEX</title>", "<title>AETHER</title>", 1) \
+                    .replace("<header><h1>CORTEX</h1>", "<header><h1>AETHER</h1>", 1)
                 self.version = data["v"]
                 self.files = frozenset(f["p"] for f in files if not build.CLOSED.search(f["p"]))
+                self.listed = [f for f in files if f["p"] in self.files]
+                self.groups = data["groups"]
                 self.seen = seen
             return self
 
@@ -182,12 +188,16 @@ class Handler(endir.Handler):
         size = int(size) if size.isascii() and size.isdigit() and len(size) < 9 else 0
         # Read even when it will be refused: closing on unread data makes Windows drop the answer.
         most = 1 << 20 if self.path == "/api/propose" else 1 << 16  # an edited text comes whole
+        sound = self.path == "/api/hear"
+        most = ear.MOST if sound else most
         raw = self.rfile.read(size) if 0 < size <= most else None
         if self.headers.get("Host") != f"{HOST}:{port}" or not self.known():
             return self.refuse(403, "AETHER-i AETHER.bat ilə açın.")
         # Another local page shares the cookie (cookies ignore ports), so the sender's address is checked too.
-        if self.headers.get("Origin") != f"http://{HOST}:{port}" or not self.headers.get("Content-Type", "").startswith("application/json"):
+        if self.headers.get("Origin") != f"http://{HOST}:{port}" or not self.headers.get("Content-Type", "").startswith("audio/wav" if sound else "application/json"):
             return self.refuse(403, "Bu sorğu AETHER səhifəsindən gəlməyib.")
+        if sound:
+            return self.answer(lambda: self.server.ear.hear(raw))
         try:
             if raw is None:
                 raise ValueError
@@ -197,6 +207,18 @@ class Handler(endir.Handler):
         except (ValueError, RecursionError):
             return self.refuse(400, "Sorğu oxunmadı və ya çox böyükdür.")
         path = urlsplit(self.path).path
+        if path == "/api/chat":
+            return self.answer(lambda: self.server.chat.decide(body) if "task" in body else self.server.chat.say(body))
+        if path == "/api/warm":
+            return self.answer(self.server.chat.warm)
+        if path == "/api/hush":
+            return self.answer(self.server.chat.stop)
+        if path == "/api/ear":
+            return self.answer(self.server.ear.wake)
+        if path == "/api/edge":
+            return self.answer(self.server.edge)
+        if path == "/api/pulse" and body.get("clear") is True:
+            return self.answer(self.server.audit.wipe)
         if path == "/api/start":
             return self.answer(lambda: self.server.agents.start(body))
         if path == "/api/card":
@@ -223,6 +245,10 @@ class Handler(endir.Handler):
         agents = self.server.agents
         if what == "agents":
             return self.answer(agents.info)
+        if what == "chat":
+            after = query.get("after", ["0"])[0]
+            if after.isascii() and after.isdigit() and len(after) < 9:
+                return self.answer(lambda: self.server.chat.since(int(after)))
         if what == "runs":
             return self.answer(agents.runs)
         if what == "roots":
@@ -239,6 +265,8 @@ class Handler(endir.Handler):
             return self.answer(lambda: self.server.files.trash(query.get("root", [""])[0]))
         if what == "nexus":
             return self.answer(lambda: self.server.nexus.now(again="now" in query))
+        if what.startswith("pulse/"):
+            return self.answer(lambda: self.server.audit.look(what[6:], {k: v[0] for k, v in query.items()}))
         if what == "undo":
             return self.answer(lambda: agents.undo(query.get("run", [""])[0]))
         days = query.get("days", ["7"])[0]
@@ -314,8 +342,17 @@ class Server(endir.Server):
         threading.Timer(0.3, self.shutdown).start()  # the answer goes out first
         return {"ok": True}
 
+    def edge(self):
+        """The Azerbaijani voices are only in Edge: opens this same AETHER there."""
+        if not open_in(EDGE, self.address()):
+            raise agentapi.Refused("no_edge", "Edge tapılmadı.")
+        return {"ok": True}
 
-def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=None):
+    def address(self):
+        return f"http://{HOST}:{self.server_port}/?t={self.token}"
+
+
+def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=None, brain=None):
     server = Server((HOST, port), Handler)
     server.token = secrets.token_urlsafe(24)
     server.map = Map()
@@ -324,18 +361,27 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.files = fileapi.Files(server.agents.write, files)
     server.nexus = nexus or services.Nexus()
     server.audit = audit or auditpulse.Audit()
+    server.chat = chat.Chat(chat.Tools(server, PLAIN, inside), brain)
+    server.ear = ear.Ear(lambda: [c["name"] for c in server.agents.mine()] + [g["name"] for g in server.map.groups])
     server.code = code()
     return server
 
 
-def open_window(url):
-    """A window without tabs in Chrome or Edge; else the default browser."""
+EDGE, CHROME = r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"
+
+
+def open_in(browser, url):
+    """A window without tabs, or None when this browser is not here."""
     for base in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
-        for exe in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
-            found = Path(os.environ.get(base, "?"), exe)
-            if found.is_file():
-                return subprocess.Popen([str(found), f"--app={url}"])
-    return webbrowser.open(url)
+        found = Path(os.environ.get(base, "?"), browser)
+        if found.is_file():
+            return subprocess.Popen([str(found), f"--app={url}"])
+    return None
+
+
+def open_window(url):
+    """Edge first, because only it can speak Azerbaijani; then Chrome, then the default browser."""
+    return open_in(EDGE, url) or open_in(CHROME, url) or webbrowser.open(url)
 
 
 def main():
@@ -362,7 +408,7 @@ def main():
             time.sleep(0.25)
     server.token = token or server.token
     server.map.current()
-    url = f"http://{HOST}:{server.server_port}/?t={server.token}"
+    url = server.address()
     print(f"AETHER işləyir. Xəritədəki qovluq: {build.ROOT}\n{url}\nBağlamaq üçün bu pəncərəni bağlayın.", flush=True)
     if not a.no_open and not again:
         open_window(url)
@@ -372,6 +418,8 @@ def main():
         pass
     finally:
         server.agents.stop_all()
+        server.chat.close()
+        server.ear.close()
     if server.again:
         sys.exit(AGAIN)
 

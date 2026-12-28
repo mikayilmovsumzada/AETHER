@@ -3,9 +3,9 @@
 
 İŞƏ SALMAQ
   .\AETHER.bat
-      AETHER-i açır (Chrome və ya Edge pəncərəsi). Qara pəncərəni bağlayanda dayanır.
+      AETHER-i açır (Edge pəncərəsi, çünki Azərbaycan səsi yalnız ondadır; Edge yoxdursa, Chrome). Qara pəncərəni bağlayanda dayanır.
   .\AETHER.bat --root "C:\Users\user\Desktop\NexusWeb"
-      İş qovluğunu yalnız bu dəfə dəyişir. Daimi dəyişmək üçün app-da CORTEX yazısının altında «dəyiş» basın.
+      İş qovluğunu yalnız bu dəfə dəyişir. Daimi dəyişmək üçün app-da AETHER yazısının altında «dəyiş» basın.
   .\AETHER.bat --no-open
       Pəncərə açmır, yalnız ünvanı yazır.
 
@@ -14,7 +14,7 @@ BAŞ VƏ BEYİN
   kənara klik / Esc     bir addım geri, sonda yenə baş
 
 ƏSAS QOVLUQ (xəritə və agentlər orada işləyir)
-  CORTEX yazısının altındakı ada basın: əvvəlki qovluqlardan birini və ya «Başqa qovluq seç…» seçin.
+  AETHER yazısının altındakı ada basın: əvvəlki qovluqlardan birini və ya «Başqa qovluq seç…» seçin.
   Hər qovluğun öz agentləri var: geri qayıdanda onlar yerində olur. Agent işləyəndə qovluq dəyişmir.
   Bütöv disk, istifadəçi qovluğu və sistem qovluqları seçilmir, içindəki qovluğu seçin.
 
@@ -26,7 +26,21 @@ AETHER YENİLƏNƏNDƏ
   Yuxarıda «AETHER yenilənib» yazısı çıxır: «Yenidən başlat» basın.
   Tam bağlamaq üçün AETHER adlı qara pəncərəni bağlayın. Yalnız app pəncərəsini bağlasanız, proqram arxada işləməyə davam edir.
 
-APPDA ƏMR SƏTRİ (Enter basın və ya sətrə klikləyin)
+SÖHBƏT (başın altındakı sətir)
+  İstədiyiniz kimi yazın: sual, söhbət, «dünənki linux karuselini göstər», «saytlarım işləyir?», «karusel agentinə de, …».
+  Agentə tapşırıq əvvəlcə kart kimi çıxır. «Göndər» basın və ya «hə» yazın, onda gedir.
+  Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Yazdığınız Claude-a gedir və Claude limitindən işləyir.
+  Söhbət diskə yazılmır: AETHER bağlananda silinir. Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
+
+SƏSLƏ DANIŞMAQ (Edge pəncərəsində)
+  Mikrofon düyməsini bir dəfə basın və danışın. Susanda özü cavab verir, sonra yenə dinləyir. O danışanda sizi eşitmir.
+  Dayandırmaq: Esc, mikrofon düyməsi və ya «dayan» demək. Bir dəqiqə səs gəlməsə, mikrofon özü sönür.
+  Dinamik düyməsi: yazdığınız suallara da səslə cavab verir. Səsi dəyişmək: «qadın səsi ilə danış», «kişi səsi ilə danış».
+  Fayl dəyişən agentə tapşırıq səslə «hə» deməklə getmir, kartdakı düyməni basın.
+  Mikrofonu açandan sonra ilk cümlə bir neçə saniyə gecikə bilər (səs tanıma yüklənir), sonrakılar dərhal yazılır.
+  Səsiniz kompüterdən çıxmır. Cavabın mətni oxunmaq üçün Microsoft-a gedir (internet lazımdır).
+
+QISA ƏMRLƏR (həmin sətirdə, dərhal işləyir)
   tap <ad>      faylı axtarır
   aç <ad>       layihəni və ya faylı açır
   geri          bir addım geri (açılan faylı bağlayır, sonra beyni söndürür)
@@ -44,11 +58,12 @@ AGENT PANELİ
   Yuxarıda sizin agentləriniz var (Video, Karusel, CTF, Sayt). Birini seçin, tapşırığı yazın, Ctrl+Enter və ya «Göndər».
   «Dəyiş» agentin adını, modelini, qovluğunu və daimi təlimatını dəyişir. «+ Yeni agent» yenisini yaradır.
   «Birdəfəlik»: agent yaratmadan Claude və ya Codex, model, effort və qovluq seçirsiniz.
-  Sərbəst iş: agent öz qovluğunda özü işləyir, push, deploy, paylaşım və silmə üçün soruşur (Codex-in K11 işi bitəndə açılacaq,
-  o vaxta qədər belə agent yalnız oxuyur). Bir qovluqda eyni anda bir agent işləyir, qalanları növbədə gözləyir.
+  Sərbəst iş: agent öz qovluğunda özü işləyir, push, deploy, paylaşım və silmə üçün soruşur.
+  Bir qovluqda eyni anda bir agent işləyir, qalanları növbədə gözləyir.
   Sərbəst işi geri qaytarmaq: işin altında və ya jurnalda «Geri qaytar» basın, siyahıya baxın, sonra təsdiqləyin. Sonradan dəyişdiyiniz
   fayllara toxunulmur. Videolar və Git-in saxlamadığı fayllar geri qayıtmır. Son 20 iş üçün işləyir.
-  İçində açar və ya .env olan qovluqda agent işə salınmır (bu da K11 ilə açılacaq).
+  İçində açar və ya .env olan qovluqda (nexusweb, nexusweb-ctf) yalnız Claude, «Sərbəst iş» rejimində işləyir. Həmin faylları aça
+  bilmir, ls və git status-dan başqa hər əmr isə sizdən soruşulur: işə salınan proqram o faylları oxuya bilər.
   Yalnız oxuma: agent heç nəyi dəyişmir. Nüsxədə yazma (hələlik yalnız Codex): agent ayrıca nüsxədə işləyir, sonda dəyişikliyi
   göstərir və «Faylları dəyiş» basmayınca sizin fayllarınıza heç nə keçmir. Nüsxə son commit-dən götürülür.
   Agent icazə istəyəndə baş qızılı olur. «İcazə ver» basılan əmr qorumadan kənarda işləyir: oxumadan basmayın.
@@ -68,8 +83,15 @@ FAYL PANELİ
   «Bağlı» fayllar (açarlar, parollar, .env, .git) və data qovluğu dəyişdirilmir. Yuxarıdakı düymələrlə AETHER və əsas
   qovluq arasında keçirsiniz. Hər qovluğun öz zibili var, silinənlər AETHER-in içində saxlanır.
 
+AUDİT (AuditPulse)
+  Aşağıdakı «Audit» düyməsi və ya «audit» yazın: kim, nə vaxt, hansı faylı yaradıb, dəyişib, silib. Süzgəclər, axtarış, 24 saatlıq qrafik.
+  «İzlənən qovluqlar»: siyahı və qovluq əlavə etmək və ya çıxarmaq üçün hazır əmr.
+  «Loqu təmizlə»: AuditPulse-un topladığı hadisələri birdəfəlik silir. Windows icazə istəyir. Windows-un öz jurnalına toxunulmur.
+
 NEXUS
   Yaşıl: işləyir. Sarı: baxmaq lazımdır. Qırmızı: problem. Boş dairə: kənardan yoxlanmır (səbəbi klikləyəndə yazılır).
+  Discord botunun vəziyyəti Cloudflare-in cf proqramı ilə oxunur. Bir dəfə PowerShell-də: npm install -g cf
+  (giriş yoxdursa, sonra: cf auth login). Telegram botunda son göndərilən mesajın tarixi görünür.
   Yeni sayt, açar və ya tarix əlavə etmək üçün app\nexus.json faylını dəyişin.
   Windows-da \NexusWeb\ qovluğuna əlavə olunan tapşırıqlar özü görünür.
 

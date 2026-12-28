@@ -38,7 +38,7 @@ class UndoTest(unittest.TestCase):
 
     def open(self):
         fake = mock.Mock(start=self.begin, runs=lambda: [], events=lambda r, after=0: [{"seq": 1, "type": "finished", "status": "ok"}] if self.over[r] and not after else [],
-                         providers=lambda: [{"id": "claude", "closes": True, "models": []}])
+                         providers=lambda: [{"id": "claude", "closes": ["read", "work"], "models": []}])
         return agentapi.Agents(self.journal, fake)
 
     def begin(self, *args, mode):

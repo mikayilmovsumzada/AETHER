@@ -12,9 +12,7 @@ from files import apply, operations, propose, read, restore, service, tree
 
 class OperationTests(unittest.TestCase):
     def setUp(self):
-        data = Path(__file__).resolve().parents[1] / "data"
-        data.mkdir(exist_ok=True)
-        temp = tempfile.TemporaryDirectory(dir=data)
+        temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.root = self.home / "sample"

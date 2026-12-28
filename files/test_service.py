@@ -11,7 +11,7 @@ from files import read, roots, service, tree
 
 class FileTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
+        temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "sample"
         self.outside = Path(temp.name) / "sample-other"

@@ -235,7 +235,7 @@ class Agents:
         card = next((c for c in self.mine() if c["id"] == body["card"]), None) if body.get("card") else None
         if body.get("card") and card is None:
             raise Refused("unknown_card", "Bu agent silinib. Yenidən seçin.")
-        self.guard(text["provider"], text["folder"])
+        self.guard(text["provider"], text["folder"], mode)
         job = {**text, "id": "job-" + uuid4().hex, "mode": mode, "card": card["name"] if card else "", "asked": time.time(), "error": "", "going": False}
         if card and card["note"]:
             job["prompt"] = f"Daimi təlimat:\n{card['note']}\n\nTapşırıq:\n{text['prompt']}"
@@ -249,11 +249,11 @@ class Agents:
                 self.working[job["id"]] = job["folder"]
         return {"run_id": self.launch(job)}
 
-    def guard(self, provider, folder):
-        """Until an agent is known to keep out of closed files, it does not start where there are any."""
-        kept = any(p.get("id") == provider and p.get("closes") is True for p in self.call("providers"))
+    def guard(self, provider, folder, mode):
+        """Where there are closed files only an agent starts that is known to keep out of them in this mode."""
+        kept = any(p.get("id") == provider and mode in (p.get("closes") or ()) for p in self.call("providers"))
         if not kept and holds_closed(build.ROOT / folder):
-            raise Refused("closed_files", "Bu qovluqda açar və ya .env faylı var. Agentlər onlardan hələ qorunmadığı üçün burada işə salınmır.")
+            raise Refused("closed_files", "Bu qovluqda açar və ya .env faylı var. Burada yalnız Claude, «Sərbəst iş» rejimində işə salınır: o, həmin faylları açmır.")
 
     def launch(self, job):
         point = None
@@ -297,7 +297,7 @@ class Agents:
                 job["going"] = True  # it stays in the list until its run is there: keeping the folder takes a moment
                 self.working[job["id"]] = job["folder"]
             try:
-                self.guard(job["provider"], job["folder"])  # a file may have come since it was asked
+                self.guard(job["provider"], job["folder"], job["mode"])  # a file may have come since it was asked
                 self.launch(job)
                 with self.line:
                     if job in self.queue:

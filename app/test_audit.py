@@ -1,9 +1,14 @@
 """AuditPulse's events, read from a stand-in for it:  python -B -m unittest app.test_audit"""
+import base64
 import http.server
 import json
+import os
+import subprocess
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from app import server
@@ -72,6 +77,48 @@ class AuditTest(unittest.TestCase):
         with self.assertRaises(Refused) as caught:
             Audit(1).past(1)
         self.assertEqual(caught.exception.code, "unavailable")
+
+    def test_the_page_may_only_ask_what_auditpulse_knows(self):
+        self.events = [event(1, time.time()), event(2, time.time())]
+        self.assertEqual([e["id"] for e in self.audit.look("events", {"before_id": "2", "hidden": "1", "q": "C:\\d ə&x=1", "user": "sistem"})], [1])
+        self.assertEqual(self.audit.look("meta", {})["watched"][0]["key"], "w")
+        for what, query in (("watches", {}), ("../x", {}), ("events", {"limit": "9999"}), ("events", {"from": "1"}), ("events", {"q": "a\nb"}), ("events", {"action": "a b"})):
+            with self.assertRaises(Refused):
+                self.audit.look(what, query)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell")
+    def test_clearing_leaves_no_empty_file_and_starts_auditpulse_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder, "AuditPulse")
+            home.mkdir()
+            for name in ("events.jsonl", "auditpulse.log", "config.json"):
+                (home / name).write_text("x", encoding="utf-8")
+            pretend = ("function Stop-ScheduledTask { }; function Get-ScheduledTask { @{State = 'Ready'} }; "
+                       f"function Start-ScheduledTask {{ Set-Content -LiteralPath '{folder}\\started' -Value 1 }}\n")
+            script = pretend + server.auditpulse.WIPE.replace("([Environment]::GetFolderPath('CommonApplicationData'))", f"'{folder}'")
+            self.assertNotIn("CommonApplicationData", script)  # only the sample folder
+            packed = base64.b64encode(script.encode("utf-16-le")).decode()
+            code = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", packed], capture_output=True, timeout=60).returncode
+            self.assertEqual((code, sorted(p.name for p in home.iterdir()), Path(folder, "started").exists()), (0, ["config.json"], True))
+
+    def test_clearing_needs_windows_agreement_and_says_how_it_went(self):
+        asked = []
+        for code, expected in ((None, "declined"), (3, "failed")):
+            self.audit.admin = lambda script: asked.append(script) or code
+            with self.assertRaises(Refused) as caught:
+                self.audit.wipe()
+            self.assertEqual(caught.exception.code, expected)
+        self.audit.admin, self.audit.ask = lambda script: 0, lambda path, **query: {"total": 4}
+        self.assertEqual(self.audit.wipe(), {"left": 4})
+        self.audit.wiping.acquire()
+        with self.assertRaises(Refused) as caught:
+            self.audit.wipe()
+        self.assertEqual(caught.exception.code, "busy")
+        # Only AuditPulse's own two files, and the program is always started again.
+        self.assertIn("finally { Start-ScheduledTask -TaskName 'AuditPulse' }", asked[0])
+        self.assertEqual(asked[0].count("Remove-Item"), 1)
+        self.assertIn("foreach ($name in 'events.jsonl', 'auditpulse.log')", asked[0])
+        self.assertNotIn("-Recurse", asked[0])
 
 
 if __name__ == "__main__":

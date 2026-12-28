@@ -100,9 +100,7 @@ else:
 
 class DirectTests(unittest.TestCase):
     def setUp(self):
-        data = Path(__file__).resolve().parents[1] / "data"
-        data.mkdir(exist_ok=True)
-        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=data)))
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.cwd = self.home / "project"
         self.cwd.mkdir()
         (self.cwd / "keep.txt").touch()
@@ -153,8 +151,8 @@ class DirectTests(unittest.TestCase):
         folder = self.cwd / "nested"
         folder.mkdir()
         (folder / ".env").touch()
-        for provider, mode in (("claude","read"), ("codex","read"), ("codex","write"),
-                               ("claude","work"), ("codex","work")):
+        # Claude in work mode keeps out of them by itself (test_claude_work.py), but links stop it too.
+        for provider, mode in (("claude","read"), ("codex","read"), ("codex","write"), ("codex","work")):
             with self.assertRaises(AetherError) as raised:
                 self.start(provider, "search parent with shell", mode)
             self.assertEqual(raised.exception.code, "closed_files")
@@ -164,8 +162,9 @@ class DirectTests(unittest.TestCase):
             _winapi.CreateJunction(str(self.home / "outside"), str(folder))
         else:
             folder.symlink_to(self.home / "outside", target_is_directory=True)
-        with self.assertRaises(AetherError):
-            self.start("codex")
+        for provider, mode in (("codex","read"), ("claude","work")):
+            with self.assertRaises(AetherError):
+                self.start(provider, mode=mode)
         self.launch.assert_not_called()
 
     def test_codex_requires_isolation(self):

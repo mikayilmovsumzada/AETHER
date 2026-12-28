@@ -1,5 +1,6 @@
 """Shared checks for direct work in the selected directory."""
 
+import fnmatch
 import json
 import os
 import re
@@ -11,8 +12,11 @@ from .read_cli import redact
 from .write_cli import Session
 
 
-def snapshot(root, *, collect=True):
-    """Fail closed at launch. Check metadata only, without following links."""
+def snapshot(root, *, collect=True, closed=None):
+    """Fail closed at launch. Check metadata only, without following links.
+
+    With a list in `closed`, protected names are written there instead of refusing the folder. Links still refuse it.
+    """
     from files.service import _closed, _invalid_name, _unsafe
 
     def refuse():
@@ -35,7 +39,10 @@ def snapshot(root, *, collect=True):
                         continue  # Git metadata is not a work target.
                     relative = path.relative_to(root)
                     if _closed(path.parts):
-                        refuse()
+                        if closed is None:
+                            refuse()
+                        closed.append(relative.as_posix())
+                        continue  # Neither read nor looked into.
                     if stat.S_ISDIR(info.st_mode):
                         todo.append(path)
                     elif collect:
@@ -47,8 +54,8 @@ def snapshot(root, *, collect=True):
     return state
 
 
-def changes(root, before):
-    after = snapshot(root)
+def changes(root, before, closed=None):
+    after = snapshot(root, closed=closed)
     for name in sorted(before.keys() | after.keys()):
         if before.get(name) != after.get(name):
             yield name, "deleted" if name not in after else "created" if name not in before else "edited"
@@ -93,6 +100,21 @@ def command_allowed(text):
     return True
 
 
+def names_closed(text, closed):
+    """Whether a wildcard in a command spells out one of the protected files."""
+    def same(pattern, name):
+        if name.startswith(".") and not pattern.startswith("."):
+            return False  # As in the shell, * leaves out names that begin with a dot.
+        return fnmatch.fnmatchcase(name.casefold(), pattern.casefold())
+
+    files = [name.split("/") for name in closed]
+    for token in re.split(r"""[\s"'=;|&<>(),]+""", text):
+        parts = [part for part in token.replace("\\", "/").split("/") if part not in ("", ".")]
+        if any(len(parts) == len(file) and all(map(same, parts, file)) for file in files):
+            return True
+    return False
+
+
 _NPM_SCRIPTS = {
     "build": {"tsc", "tsc -b", "vite build"},
     "test": {"node --test", "vitest run"},
@@ -122,6 +144,8 @@ def local_command(root, argv):
 
 
 class Direct(Session):
+    keeps_out = False  # Whether protected files may be in the folder: every way to their contents is watched.
+
     def __init__(self, run, lock):
         super().__init__(run, lock, None)
         self.cwd = Path(run.info["cwd"])

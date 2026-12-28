@@ -12,9 +12,7 @@ from agents import discovery
 
 class ProviderTests(unittest.TestCase):
     def setUp(self):
-        data = Path(__file__).resolve().parents[1] / "data"
-        data.mkdir(exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(dir=data)
+        temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
         self.claude_catalog = self.home / "claude" / "cache" / "model-catalog"
@@ -70,7 +68,7 @@ class ProviderTests(unittest.TestCase):
             claude, codex, antigravity = providers()
         run.assert_not_called()
         self.assertEqual(claude, {
-            "id": "claude", "name": "Claude Code", "available": True, "reason": "", "closes": False,
+            "id": "claude", "name": "Claude Code", "available": True, "reason": "", "closes": [],
             "models": [
                 {"id": "claude-test", "efforts": ["low", "medium", "high"],
                  "default_effort": "medium", "write": False, "work": False},
@@ -78,7 +76,7 @@ class ProviderTests(unittest.TestCase):
             ],
         })
         self.assertEqual(codex, {
-            "id": "codex", "name": "Codex", "available": True, "reason": "", "closes": False,
+            "id": "codex", "name": "Codex", "available": True, "reason": "", "closes": [],
             "models": [
                 {"id": "codex-test", "efforts": ["medium", "xhigh"],
                  "default_effort": "xhigh", "write": False, "work": False},

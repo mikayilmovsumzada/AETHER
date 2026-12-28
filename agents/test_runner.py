@@ -101,9 +101,7 @@ else:
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
-        data = Path(__file__).resolve().parents[1] / "data"
-        data.mkdir(exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(dir=data)
+        temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name)
         self.workspace = home / "sample workspace"

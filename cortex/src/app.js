@@ -248,14 +248,14 @@ function layout(dt) {
 
 /* ---------- camera ---------- */
 const VIEW = [[0, 0.1, 1], [0.32, 0.16, 1], [0.12, 0.24, 1]], EXT = [[Math.max(...ctr.map((c, g) => Math.abs(c.x) + rad[g] * 1.14)), Math.max(...ctr.map((c, g) => Math.abs(c.y) + rad[g] * 1))], CORE ? [98, 92] : [69, 60], [112, 46]];
-function insets() { const s = innerWidth < 900; if (!s && document.body.classList.contains("nexus")) return { l: 300, r: 300, t: 60, b: 90 }; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("side") ? $("#agents:not([hidden]), #fs:not([hidden])").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : CORE ? 58 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
+function insets() { const s = innerWidth < 900; if (!s && document.body.classList.contains("nexus")) return { l: 300, r: 300, t: 60, b: 90 }; if (!s && document.body.classList.contains("pulse")) return { l: 0, r: $("#pulse").offsetWidth + 28, t: 60, b: 90 }; return { l: s || document.body.classList.contains("clean") ? 0 : 278, r: tree && !s ? $("#files").offsetWidth + 28 : !s && document.body.classList.contains("side") ? $("#agents:not([hidden]), #fs:not([hidden])").offsetWidth + 28 : s || $("#info").hidden || document.body.classList.contains("clean") ? 0 : 358, t: s ? 96 : CORE ? 58 : 40, b: s ? (($("#info").hidden) ? (CORE ? 190 : 120) : innerHeight * 0.44) : CORE ? 125 : 60 }; }
 let shift = [0, 0], shiftTo = [0, 0];
 function frame(ext) { const i = insets(), w = Math.max(200, innerWidth - i.l - i.r), h = Math.max(200, innerHeight - i.t - i.b), k = Math.tan(cam.fov * Math.PI / 360); return Math.max(ext[1] / (k * h / innerHeight), ext[0] / (k * cam.aspect * w / innerWidth)); }
 function go(target, dist, dirv, ms = 1300) {
   world.updateMatrixWorld(); const d = dirv ? new V(...dirv).normalize() : cam.position.clone().sub(ctl.target).normalize();
   fly = { t0: ctl.target.clone(), p0: cam.position.clone(), t1: target.clone(), p1: target.clone().add(d.multiplyScalar(dist)), s: performance.now(), ms: calm ? 1 : ms };
 }
-function place() { const i = insets(); shiftTo = [-(i.l - i.r) / 2, (i.b - i.t) / 2]; document.documentElement.style.setProperty("--shift", (i.l - i.r) / 2 + "px"); }
+function place() { const i = insets(); shiftTo = [-(i.l - i.r) / 2, (i.b - i.t + (window.aetherLift || 0)) / 2]; document.documentElement.style.setProperty("--shift", (i.l - i.r) / 2 + "px"); }
 function home(ms) { place(); go(new V(0, CORE && shape === 1 ? -6 : 0, 0), frame(EXT[shape]), VIEW[shape], ms); }
 function centre(list, a) { const c = new V(); list.forEach((i) => c.add(at(i, a))); c.multiplyScalar(1 / list.length); let r = 0; list.forEach((i) => (r += at(i, a).distanceTo(c))); return [c, r / list.length]; }
 
@@ -600,5 +600,5 @@ if (saved) {
 } else { document.querySelectorAll("#shapes button").forEach((b, i) => b.setAttribute("aria-pressed", i === shape)); const d = frame(EXT[shape]); cam.position.set(...VIEW[shape]).normalize().multiplyScalar(calm ? d : d * 2.1); home(2200); }
 requestAnimationFrame(tick);
 const wake = (on) => { if (awake === on) return; awake = on; goals(); marks(); };
-window.brain = { extFilter, extOf, reframe: () => (sel < 0 && grp < 0 ? home(700) : place()), scene, cam, canvas, core: CORE, wake, get awake() { return awake; }, get dozing() { return dozing(); }, groups: G, files: F, fold, nearest, onFrame: (f) => hooks.push(f), get busy() { return sel >= 0 || grp >= 0 || !!hits; }, pick, openGroup, setShape, clear, get state() { return { shape, sel, grp, cut, px, morph, files: N, links: L.length }; }, find: (p) => F.findIndex((f) => f.p === p), screen: (i) => proj(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) };
+window.brain = { place, extFilter, extOf, reframe: () => (sel < 0 && grp < 0 ? home(700) : place()), scene, cam, canvas, core: CORE, wake, get awake() { return awake; }, get dozing() { return dozing(); }, groups: G, files: F, fold, nearest, onFrame: (f) => hooks.push(f), get busy() { return sel >= 0 || grp >= 0 || !!hits; }, pick, openGroup, folder: (p) => (p ? openFiles(p) : closeFiles()), setShape, clear, get state() { return { shape, sel, grp, cut, px, morph, files: N, links: L.length }; }, find: (p) => F.findIndex((f) => f.p === p), screen: (i) => proj(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) };
 }

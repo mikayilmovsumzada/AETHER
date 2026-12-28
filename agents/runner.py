@@ -69,7 +69,8 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
     work = None
     if mode == "work" and not discovery.supports_work(provider, executable):
         raise AetherError("unsupported_mode", "Bu CLI versiyasında iş rejimi yoxlanmayıb.")
-    before = direct.snapshot(working_dir, collect=mode == "work")
+    keeps_out = mode == "work" and provider == "claude" and claude_work.ClaudeWork.keeps_out
+    before = direct.snapshot(working_dir, collect=mode == "work", closed=[] if keeps_out else None)
     if mode == "write":
         if not discovery.supports_write(executable):
             raise AetherError("unsupported_mode", "Yazma üçün Git və Codex app-server tələb olunur.")
@@ -269,7 +270,7 @@ def _collect_write(run, prompt, before):
             session.work.remove_if_clean()
         else:
             try:
-                for path, change in direct.changes(session.cwd, before):
+                for path, change in direct.changes(session.cwd, before, [] if session.keeps_out else None):
                     with _lock:
                         run.record("file", path=path, change=change)
             except AetherError as exc:

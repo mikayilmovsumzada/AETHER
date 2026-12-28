@@ -7,6 +7,7 @@ import time
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from app import server
 
@@ -33,7 +34,7 @@ class NexusTest(unittest.TestCase):
         self.assertLessEqual({n["zone"] for n in config["nodes"]}, {z["id"] for z in config["zones"]})
         self.assertLessEqual({end for link in config["links"] for end in link[:2]}, set(ids))
         for node in config["nodes"]:
-            self.assertEqual(len({"http", "port", "tasks", "until", "closed"} & set(node)), 1, node["id"])
+            self.assertEqual(len({"http", "port", "worker", "log", "tasks", "until", "closed"} & set(node)), 1, node["id"])
 
     def test_a_site_that_answers_fails_or_is_gone(self):
         class Site(http.server.BaseHTTPRequestHandler):
@@ -57,6 +58,30 @@ class NexusTest(unittest.TestCase):
     def test_dates(self):
         for days, state in ((-1, "bad"), (0, "warn"), (14, "warn"), (15, "ok")):
             self.assertEqual(nexus.look_until((date.today() + timedelta(days=days)).isoformat())["state"], state, days)
+
+    def test_a_bot_that_runs_by_the_clock(self):
+        now = datetime.now(nexus.timezone.utc)
+
+        def look(*rows):
+            nexus.ACCOUNT[:] = ["a" * 32]
+            data = [{"status": s, "n": str(n), "last": (now - timedelta(minutes=m)).strftime("%Y-%m-%d %H:%M:%S")} for s, n, m in rows]
+            return nexus.look_worker("bot", lambda *words: json.dumps({"data": data}))
+        self.addCleanup(nexus.ACCOUNT.clear)
+        self.assertEqual(look(("success", 1400, 3), ("exception", 2, 300))["state"], "ok")
+        self.assertEqual(look(("success", 1400, 3), ("exception", 2, 300))["rows"][1][1], "1402 işləmə, 2 xəta")
+        self.assertEqual(look(("success", 900, 200))["state"], "bad")  # stopped
+        self.assertEqual(look(("success", 900, 200), ("exception", 199, 1))["text"], "xəta ilə işləyir")
+        self.assertEqual(look()["state"], "bad")
+        self.assertEqual(nexus.look_worker("bot", lambda *words: None)["state"], "none")  # not asked, so not known
+        self.assertEqual(nexus.look_worker("x' OR '1", lambda *words: self.fail("asked"))["state"], "none")
+
+    def test_the_last_message_sent(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(nexus.Path, "home", return_value=Path(folder)):
+            self.assertEqual(nexus.look_log("a.log")["state"], "none")
+            Path(folder, "a.log").write_text("2026-12-24T10:00:00 FAIL x\n2026-12-25T11:23:09 sent x\n2026-12-26T09:00:00 DRY y\n", encoding="utf-8")
+            self.assertEqual((nexus.look_log("a.log")["state"], nexus.look_log("a.log")["text"][:19]), ("ok", "son mesaj 25 dekabr"))
+            Path(folder, "a.log").write_text("2026-12-25T11:23:09 FAIL x", encoding="utf-8")
+            self.assertEqual(nexus.look_log("a.log")["state"], "bad")
 
     def test_tasks(self):
         later = (datetime.now() + timedelta(days=9)).isoformat(timespec="seconds")

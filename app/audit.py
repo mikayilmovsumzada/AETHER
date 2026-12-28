@@ -1,12 +1,20 @@
-"""What AuditPulse saw on this computer: changes to files by any program, for the journal's second page.
+"""What AuditPulse saw on this computer: changes to files by any program, for the Audit page and the journal's second page.
 
-AuditPulse is the user's separate program (port 8088). This only reads its answers and keeps nothing. Hundreds of
-events of one program in a row (an installer, an unpacked archive) become one line.
+AuditPulse is the user's separate program (port 8088). This only reads its answers and keeps nothing. In the journal hundreds
+of events of one program in a row (an installer, an unpacked archive) become one line; the Audit page gets them one by one.
+Its log belongs to administrators, so clearing it is done by Windows after the person agrees in Windows' own window.
 """
+import base64
 import http.client
 import json
 import ntpath
+import os
+import re
+import subprocess
+import threading
+import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
 from agentapi import Refused
@@ -17,11 +25,47 @@ MOST = 30000  # events read for one look
 LISTED = 200  # lines sent to the page
 NAMED = 30  # files named in one line
 GAP = 300  # seconds of quiet after which the same work counts as new
+NUMBER = re.compile(r"[0-9]{1,15}")
+ASKED = {"after_id": NUMBER, "before_id": NUMBER, "limit": re.compile(r"[0-9]{1,3}"), "hidden": re.compile("1"),
+         "action": re.compile(r"[a-z]{1,12}"), "watch": re.compile(r"[\w-]{1,80}"), "user": re.compile(r"[^\x00-\x1f]{1,100}"),
+         "q": re.compile(r"[^\x00-\x1f]{1,400}")}
+# Runs as administrator. AuditPulse is always started again, whatever happens to the files.
+# The files are removed, not emptied: AuditPulse up to 2026-12-28 could not start with an empty events.jsonl.
+WIPE = r"""
+$ErrorActionPreference = 'Stop'
+$home_ = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'AuditPulse'
+$code = 0
+try {
+    Stop-ScheduledTask -TaskName 'AuditPulse'
+    for ($i = 0; $i -lt 60 -and (Get-ScheduledTask -TaskName 'AuditPulse').State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 250 }
+    foreach ($name in 'events.jsonl', 'auditpulse.log') {
+        $file = Join-Path $home_ $name
+        for ($i = 0; Test-Path -LiteralPath $file; $i++) {
+            try { Remove-Item -LiteralPath $file -Force; break } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 250 }
+        }
+    }
+} catch { $code = 3 } finally { Start-ScheduledTask -TaskName 'AuditPulse' }
+exit $code
+"""
+
+
+def elevated(script):
+    """Runs a script after the person agrees in Windows' own window. Gives its exit code, or None when they did not."""
+    exe = str(Path(os.environ.get("SystemRoot", r"C:\Windows"), r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+    packed = base64.b64encode(script.encode("utf-16-le")).decode()
+    outer = (f"try{{$p=Start-Process -FilePath '{exe}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList "
+             f"'-NoProfile','-NonInteractive','-EncodedCommand','{packed}'}}catch{{exit 99}};exit $p.ExitCode")
+    try:
+        code = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", outer], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+    return None if code == 99 else code
 
 
 class Audit:
-    def __init__(self, port=PORT):
-        self.port = port
+    def __init__(self, port=PORT, admin=elevated):
+        self.port, self.admin, self.wiping = port, admin, threading.Lock()
 
     def ask(self, path, **query):
         connection = http.client.HTTPConnection(HOST, self.port, timeout=8)
@@ -41,6 +85,34 @@ class Audit:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
             raise Refused("failed", f"AuditPulse gözlənilməz cavab verdi ({status}).") from None
+
+    def look(self, what, query):
+        """The Audit page's questions, passed on when they are ones AuditPulse knows."""
+        if what not in ("events", "stats", "meta"):
+            raise Refused("unknown", "Belə əməliyyat yoxdur.")
+        for name, value in query.items():
+            if name not in ASKED or not ASKED[name].fullmatch(value):
+                raise Refused("bad", "Axtarış başa düşülmədi.")
+        return self.ask("/api/" + what, **query)
+
+    def wipe(self):
+        """Empties AuditPulse's own log. The page has asked, Windows asks once more."""
+        if not self.wiping.acquire(blocking=False):
+            raise Refused("busy", "Təmizləmə artıq gedir. Windows pəncərəsinə baxın.")
+        try:
+            code = self.admin(WIPE)
+            if code is None:
+                raise Refused("declined", "Windows icazəsi verilmədi, heç nə silinmədi.")
+            if code:
+                raise Refused("failed", "Loq təmizlənmədi, bəzi hadisələr qala bilər.")
+            for _ in range(40):  # it needs some seconds to start
+                try:
+                    return {"left": self.ask("/api/stats", hidden=1)["total"]}
+                except Refused:
+                    time.sleep(0.5)
+            raise Refused("unavailable", "Loq təmizləndi, amma AuditPulse hələ cavab vermir. Bir dəqiqəyə özü başlamalıdır.")
+        finally:
+            self.wiping.release()
 
     def past(self, days):
         """Today, the last days, or everything AuditPulse still has (0)."""

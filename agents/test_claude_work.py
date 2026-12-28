@@ -16,9 +16,7 @@ from agents.claude_work import ClaudeWork
 
 class ClaudePermissions(unittest.TestCase):
     def setUp(self):
-        data = Path(__file__).resolve().parents[1] / "data"
-        data.mkdir(exist_ok=True)
-        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=data)))
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.root = self.home / "sample project"
         (self.root / "src").mkdir(parents=True)
         (self.root / "src" / "view.tsx").touch()
@@ -124,14 +122,40 @@ class ClaudePermissions(unittest.TestCase):
         self.assertEqual([self.scans(look), self.scans(look)], [1, 1])  # still running: always again
         (self.root / ".env").touch()  # what the command left behind
         self.session._command(returned="t1")
-        self.assertEqual(look(), "deny")
+        self.assertIn("protected", self.request("Grep", pattern="x")["message"])
+        self.assertEqual(look(), "allow")  # names only
         (self.root / ".env").unlink()
+        self.session.checked.clear()
         self.assertEqual([self.scans(look), self.scans(look)], [1, 0])
         self.request("Bash", command="python -m unittest")  # allowed without a question, and without an ID here
         self.assertEqual([self.scans(look), self.scans(look)], [1, 1])
 
+    def test_protected_files_stay_closed_while_the_rest_is_worked_on(self):
+        for name in (".env.local", ".dev.vars", "data/site.db", "state/v3/x.sqlite"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("SECRET", encoding="utf-8")
+        (self.root / "node_modules").mkdir()
+        for name in (".env.local", ".ENV.LOCAL", ".dev.vars", "data/site.db", "data/../.env.local", "state/v3/x.sqlite"):
+            for tool, more in (("Read", {}), ("Edit", {"new_string": "x"}), ("Write", {"content": "x"}), ):
+                self.assertEqual(self.request(tool, file_path=name, **more)["behavior"], "deny", (tool, name))
+            self.assertEqual(self.request("Grep", path=name, pattern="S")["behavior"], "deny", name)
+        for path in (".", "data", "state"):
+            self.assertEqual(self.request("Grep", path=path, pattern="S")["behavior"], "deny", path)
+        self.assertIn("instead: src.", self.request("Grep", pattern="S")["message"])
+        self.assertEqual(self.request("Grep", path="src", pattern="S")["behavior"], "allow")
+        self.assertEqual(self.request("Glob", pattern="**/*")["behavior"], "allow")
+        self.assertEqual(self.request("Edit", file_path="src/view.tsx", new_string="x")["behavior"], "allow")
+        # Commands: listing goes, one that names a protected file does not, everything else (tests too) waits for the person.
+        self.assertEqual(self.request("Bash", command="ls -la")["behavior"], "allow")
+        for command in ("cat .env.local", "cat .e*", "cat .d?v.vars", "cat data/*", "type data\\*.db", "cat ./state/*/*"):
+            self.assertEqual(self.request("Bash", command=command)["behavior"], "deny", command)
+        for command in ("python -m unittest", "node x.js", "cat src/*"):
+            self.assertEqual(self.request("Bash", command=command)["behavior"], "ask", command)
+        self.session.permission("w", {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "node x.js"}})
+        self.assertIn(".dev.vars, .env.local, site.db, x.sqlite", self.run_info.record.call_args.kwargs["detail"])
+
     def test_a_check_is_not_kept_when_a_command_starts_during_it(self):
-        def busy(path, collect):
+        def busy(path, collect, closed):
             self.session._command(started="t2")
             self.session._command(returned="t2")
 

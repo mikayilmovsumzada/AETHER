@@ -56,21 +56,29 @@ const spread = (gap) => { // keeps points at least `gap` apart; near(v, reach) l
   for (const v of all) { if (near(v, gap).length) continue; const k = key(...cell(v)); cells.has(k) ? cells.get(k).push(v) : cells.set(k, [v]); kept.push(v); }
   return { kept, near };
 };
+const across = (a, b) => (a[1] + 0.415) * (b[1] + 0.415) < 0 && Math.min(a[2], b[2]) > 0.55 && Math.abs(a[0]) < 0.26; // from lip to lip
 const points = spread(0.026).kept, knots = spread(0.082), net = [], profile = [], tied = new Set();
 knots.kept.forEach((v, i) => (v.i = i));
-knots.kept.forEach((v) => knots.near(v, 0.15).sort((a, b) => a[0] - b[0]).slice(0, 4).forEach(([, w]) => { const k = Math.min(v.i, w.i) * 1e5 + Math.max(v.i, w.i); if (!tied.has(k)) { tied.add(k); net.push(v, w); } }));
-for (const c of [0, COLS / 2]) for (let r = 0; r + 1 < ROWS; r++) if (grid[r][c] && grid[r + 1][c]) profile.push(grid[r][c], grid[r + 1][c]); // forehead, nose, lips, chin
+knots.kept.forEach((v) => knots.near(v, 0.15).sort((a, b) => a[0] - b[0]).slice(0, 4).forEach(([, w]) => { const k = Math.min(v.i, w.i) * 1e5 + Math.max(v.i, w.i); if (!tied.has(k)) { tied.add(k); if (!across(v.p, w.p)) net.push(v, w); } }));
+for (const c of [0, COLS / 2]) for (let r = 0; r + 1 < ROWS; r++) if (grid[r][c] && grid[r + 1][c] && !across(grid[r][c].p, grid[r + 1][c].p)) profile.push(grid[r][c], grid[r + 1][c]); // forehead, nose, lips, chin
 
 /* ---------- drawing ---------- */
-const uni = { uC: { value: new T.Color("#5fe8cf") }, uOn: { value: 0 }, uScan: { value: -9 }, uSize: { value: 450 } };
+const uni = { uC: { value: new T.Color("#5fe8cf") }, uOn: { value: 0 }, uScan: { value: -9 }, uSize: { value: 450 },
+  uMouth: { value: 0 }, uLook: { value: new T.Vector2() }, uLid: { value: 1 }, uThink: { value: 0 }, uTime: { value: 0 } };
 const glow = { transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending };
-const skin = (k, size) => new T.ShaderMaterial({ ...glow, uniforms: { ...uni, uK: { value: k }, uBig: { value: size } },
-  vertexShader: `attribute vec3 n;attribute float c;uniform float uOn,uScan,uSize,uK,uBig;varying float a;
-  void main(){vec4 m=modelViewMatrix*vec4(position,1.);vec3 N=normalize(normalMatrix*n),V=normalize(-m.xyz);
+// The jaw drops and the upper lip lifts a little; pupils slide over the eyes; while it thinks, points of the skull spark.
+const FACE = `uniform float uMouth,uThink,uTime;
+  vec3 speak(vec3 p){float front=smoothstep(.28,.6,p.z),near=smoothstep(.46,.12,abs(p.x));
+  float low=smoothstep(-.408,-.422,p.y)*smoothstep(-1.02,-.74,p.y),up=smoothstep(-.422,-.408,p.y)*smoothstep(-.3,-.36,p.y);
+  p.y+=uMouth*front*(up*near*.03-low*mix(.55,1.,near)*.12);p.z-=uMouth*front*low*.035;return p;}
+  float spark(vec3 p){float h=fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);return uThink*smoothstep(-.1,.35,p.y)*pow(max(0.,sin(uTime*(1.1+h)+h*40.)),18.);}`;
+const skin = (k, size, eye = 0) => new T.ShaderMaterial({ ...glow, uniforms: { ...uni, uK: { value: k }, uBig: { value: size }, uEye: { value: eye } },
+  vertexShader: `attribute vec3 n;attribute float c;uniform float uOn,uScan,uSize,uK,uBig,uEye,uLid;uniform vec2 uLook;varying float a;${FACE}
+  void main(){vec3 p=speak(position);if(uEye>.5){p.xy+=uLook*vec2(.075,.042);p.z-=dot(uLook,uLook)*.03;}vec4 m=modelViewMatrix*vec4(p,1.);vec3 N=normalize(normalMatrix*n),V=normalize(-m.xyz);
   float f=dot(N,V),rim=pow(1.-abs(f),2.6),lit=max(0.,dot(N,normalize(vec3(-.55,.4,.72))));
   float edge=smoothstep(3.5,13.,c),fold=smoothstep(2.,14.,-c),face=smoothstep(.25,.75,position.z)*step(-1.,position.y);
   a=f>-.02?.04+rim*.62+lit*lit*.2+edge*face*.75-fold*.035:.018;a+=smoothstep(.1,0.,abs(position.y-uScan))*.4*step(-.02,f);
-  a*=uOn*uK*smoothstep(-1.68,-.85,position.y);gl_Position=projectionMatrix*m;gl_PointSize=clamp(uSize*uBig*(1.+edge*face*.35)/-m.z,1.2,26.);}`,
+  a+=spark(position)*.9;if(uEye>.5)a=1.35*uLid;a*=uOn*uK*smoothstep(-1.68,-.85,position.y);gl_Position=projectionMatrix*m;gl_PointSize=clamp(uSize*uBig*(1.+edge*face*.35+spark(position)*.8)/-m.z,1.2,26.);}`,
   fragmentShader: `uniform vec3 uC;varying float a;void main(){gl_FragColor=vec4(mix(uC,vec3(1.),clamp(a-.5,0.,.6))*a,a);}` });
 const dotSkin = skin(0.95, 1);
 dotSkin.fragmentShader = `uniform vec3 uC;varying float a;void main(){float d=length(gl_PointCoord-.5)*2.;float k=a*smoothstep(1.,.15,d);gl_FragColor=vec4(mix(uC,vec3(1.),clamp(a-.5,0.,.6))*k,k);}`;
@@ -85,7 +93,17 @@ add(head, new T.Points(geo(points), dotSkin));
 add(head, new T.Points(geo(knots.kept), (() => { const m = skin(1.15, 1.9); m.fragmentShader = dotSkin.fragmentShader; return m; })()));
 add(head, new T.LineSegments(geo(net), skin(0.42, 1)));
 add(head, new T.LineSegments(geo(profile), skin(0.8, 1)));
-add(head, new T.Points(geo([-0.27, 0.27].map((x) => ({ p: [x, 0.09, 0.8], n: [0, 0, 1] }))), (() => { const m = skin(1.1, 4); m.fragmentShader = dotSkin.fragmentShader; return m; })()));
+add(head, new T.Points(geo([-0.27, 0.27].map((x) => ({ p: [x, 0.09, 0.8], n: [0, 0, 1] }))), (() => { const m = skin(1.1, 4.4, 1); m.fragmentShader = dotSkin.fragmentShader; return m; })()));
+
+/* ---------- thoughts: three lights with tails that circle the skull while it thinks ---------- */
+const COMETS = 3, TAIL = 34, orbit = new T.Points(new T.BufferGeometry(), new T.ShaderMaterial({ ...glow, uniforms: uni,
+  vertexShader: `attribute float t,w;uniform float uTime,uThink,uSize,uOn;varying float a;
+  void main(){float q=uTime*(1.5+w*.35)-t*1.15+w*2.1;vec3 p=vec3(cos(q)*1.06,0.,sin(q)*1.16);float s=w*1.05+.35;
+  p=vec3(p.x*cos(s)-p.y*sin(s),p.x*sin(s)+p.y*cos(s),p.z);p=vec3(p.x,p.y*.94+.36,p.z-.06);vec4 m=modelViewMatrix*vec4(p,1.);
+  a=uThink*uOn*pow(1.-t,2.2)*.95;gl_Position=projectionMatrix*m;gl_PointSize=clamp(uSize*(3.4-2.6*t)/-m.z,1.2,22.);}`,
+  fragmentShader: `uniform vec3 uC;varying float a;void main(){float k=a*smoothstep(1.,.1,length(gl_PointCoord-.5)*2.);gl_FragColor=vec4(mix(uC,vec3(1.),k*.5)*k,k);}` }));
+{ const n = COMETS * TAIL, t = new Float32Array(n), w = new Float32Array(n); for (let i = 0; i < n; i++) { t[i] = (i % TAIL) / TAIL; w[i] = Math.floor(i / TAIL); }
+  orbit.geometry.setAttribute("position", new T.BufferAttribute(new Float32Array(n * 3), 3)); orbit.geometry.setAttribute("t", new T.BufferAttribute(t, 1)); orbit.geometry.setAttribute("w", new T.BufferAttribute(w, 1)); add(head, orbit); }
 
 /* ---------- the dial: rings that always face the viewer, the head in their middle ---------- */
 const dial = new T.Group(), DEG = Math.PI / 180, uDial = { value: 0 }; B.scene.add(dial); dial.position.set(5.6, 3, 0);
@@ -114,8 +132,21 @@ const floor = flat((put) => { const far = 330, step = 22, fade = (x, y) => 0.34 
 B.scene.add(floor); floor.rotation.x = -Math.PI / 2; floor.position.set(5.6, -98, 0);
 
 /* ---------- life ---------- */
-const MOOD = { idle: ["#5fe8cf", 0.085, 0.05], listening: ["#7fdcff", 0.2, 0.16], thinking: ["#a98bff", 0.55, 0.7], asking: ["#ffd34d", 0.12, 0.1] }; // colour, scan speed, ring speed
-let mood = "idle", sweep = 0, spin = 0;
+const MOOD = { idle: ["#5fe8cf", 0.085, 0.05], listening: ["#7fdcff", 0.2, 0.16], thinking: ["#a98bff", 0.55, 0.7], asking: ["#ffd34d", 0.12, 0.1], speaking: ["#5fe8cf", 0.12, 0.22] }; // colour, scan speed, ring speed
+let mood = "idle", sweep = 0, spin = 0, lips = 0, facing = false, yaw = 0, nod = 0, blink = 3, gone = 1e9;
+const mouse = new T.Vector2(), ray = new T.Vector3(), aim = new T.Vector3(), eye = new T.Vector3(0, 0.09, 0.8), you = new T.Vector3();
+addEventListener("pointermove", (e) => { mouse.set(e.clientX, e.clientY); gone = 0; }, { passive: true, capture: true });
+document.documentElement.addEventListener("pointerleave", () => { gone = 1e9; });
+// The word that is being said: every letter opens the mouth as much as it does in Azerbaijani.
+const OPEN = { a: 1, "ə": 0.95, e: 0.7, o: 0.8, "ö": 0.72, i: 0.42, "ı": 0.42, u: 0.4, "ü": 0.38, m: 0, b: 0, p: 0, f: 0.08, v: 0.1 };
+let word = "", began = 0, pace = 62;
+const spoken = (now) => { const k = Math.floor((now - began) / pace); return k >= 0 && k < word.length ? OPEN[word[k]] ?? 0.22 : 0; };
+// Where the eyes should go, in the head's own directions: a point under the cursor, a little in front of the face.
+const gaze = () => {
+  ray.set((mouse.x / innerWidth) * 2 - 1, 1 - (mouse.y / innerHeight) * 2, 0.5).unproject(B.cam).sub(B.cam.position).normalize();
+  const far = B.cam.position.distanceTo(root.position) * 0.62; aim.copy(B.cam.position).addScaledVector(ray, far);
+  root.updateMatrixWorld(); root.worldToLocal(aim).sub(eye); return aim;
+};
 const want = new T.Color(), at = new T.Vector3(), side = new T.Vector3(), middle = new T.Vector3(0, 6, 0);
 B.onFrame((now, dt, W) => {
   const [colour, scan, turn] = MOOD[mood], k = 1 - Math.exp(-dt * 4);
@@ -130,9 +161,27 @@ B.onFrame((now, dt, W) => {
   dial.quaternion.copy(B.cam.quaternion);
   if (!calm) { spin += dt * turn; turning.forEach(([ring, speed]) => (ring.rotation.z = spin * speed)); }
   head.scale.setScalar(mood === "listening" && !calm ? 1 + Math.sin(now / 240) * 0.008 : 1);
+  // The mouth, the thoughts, the eyes.
+  const talk = calm ? 0 : spoken(now); lips += (talk - lips) * (1 - Math.exp(-dt * (talk > lips ? 26 : 17))); uni.uMouth.value = lips;
+  uni.uTime.value = now / 1000; uni.uThink.value += ((mood === "thinking" && !calm ? 1 : 0) - uni.uThink.value) * (1 - Math.exp(-dt * 3)); orbit.visible = uni.uThink.value > 0.01;
+  gone += dt; blink -= dt; if (blink < -0.16) blink = 2.2 + Math.random() * 4.5; uni.uLid.value = calm || blink > 0 ? 1 : Math.abs(blink + 0.08) / 0.08;
+  // It turns to the person while they talk, and a little after the cursor; the lit brain inside stays where its files are.
+  let x = 0, y = 0;
+  if (mood === "thinking" && !calm) { x = Math.sin(now / 900) * 0.5; y = 0.75 + Math.sin(now / 1300) * 0.2; }
+  else if (gone < 20) { const g = gaze(), reach = len(g.x, g.z) || 1; x = Math.max(-1, Math.min(1, Math.atan2(g.x, g.z) / 1.1)); y = Math.max(-1, Math.min(1, Math.atan2(g.y, reach) / 0.6)); }
+  uni.uLook.value.x += (x - uni.uLook.value.x) * (1 - Math.exp(-dt * 9)); uni.uLook.value.y += (y - uni.uLook.value.y) * (1 - Math.exp(-dt * 9));
+  const free = calm ? 0 : B.awake || B.busy ? 0.15 : 1;
+  you.copy(B.cam.position); root.worldToLocal(you); const toward = Math.max(-1.25, Math.min(1.25, Math.atan2(you.x, you.z) * 0.86)); // where the person sits
+  yaw += (((facing ? toward : 0) + x * (facing ? 0.08 : 0.14)) * free - yaw) * (1 - Math.exp(-dt * 2.6)); nod += (-y * 0.07 * free - nod) * (1 - Math.exp(-dt * 2.6));
+  head.rotation.set(nod, yaw, 0);
 });
 
 window.aetherHead = {
+  // One word aloud, `ms` for a letter. An empty word closes the mouth.
+  say(text, ms = 62) { word = text.toLowerCase().replace(/i̇/g, "i"); pace = ms; began = performance.now(); },
+  // More text without a sound: the lips run along with it, but not long after it.
+  more(text) { const k = Math.max(0, Math.floor((performance.now() - began) / pace)); this.say((word.slice(k) + text).slice(-70), 46); },
+  face(on) { facing = on; },
   set(state) { if (MOOD[state]) mood = state; },
   get state() { return mood; },
   // Is this screen point on the head? Only while the head is there to be clicked.

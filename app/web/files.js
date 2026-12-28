@@ -210,7 +210,7 @@ const open = async () => {
   // The project or file that was being looked at is the natural place to start.
   const g = B.groups[B.state.grp], f = B.files[B.state.sel], near = f ? f.p.split("/").slice(0, -1).join("/") : g?.dir;
   if (B.busy) B.clear();
-  window.aetherAgents?.close(); window.aetherNexus?.close();
+  window.aetherAgents?.close(); window.aetherNexus?.close(); window.aetherAudit?.close();
   panel.hidden = false; document.body.classList.add("side"); B.reframe();
   const said = saved.said, id = drafts[saved.root] ? saved.root : Object.keys(drafts)[0];
   if (id) await go(drafts[id].path.split("/").slice(0, -1).join("/"), id, true);

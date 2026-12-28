@@ -89,9 +89,7 @@ if prompt == "crash":
 class WriteTests(unittest.TestCase):
     def setUp(self):
         project = Path(__file__).resolve().parents[1]
-        data = project / "data"
-        data.mkdir(exist_ok=True)
-        temp = tempfile.TemporaryDirectory(dir=data)
+        temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.source = self.home / "sample repo"

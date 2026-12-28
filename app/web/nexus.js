@@ -34,6 +34,7 @@ const card = (n) => {
   if (n.since) more.append(el("p", "", `Bu vəziyyət saat ${clock(n.since)}-dən bəri belədir.`));
   data.links.filter((l) => l[0] === n.id || l[1] === n.id).forEach(([from, to, what]) => more.append(el("p", "tie", from === n.id ? `→ ${name(to)}: ${what}` : `← ${name(from)}: ${what}`)));
   if (n.open) { const a = el("a", "", "Aç"); a.href = n.open; a.target = "_blank"; a.rel = "noreferrer"; more.append(a); }
+  if (n.view === "audit") { const b = el("button", "", "Aç"); b.type = "button"; b.onclick = () => window.aetherAudit?.open(); more.append(b); }
   box.append(more);
   return box;
 };
@@ -95,7 +96,7 @@ $("#n-again").onclick = () => ask(true);
 /* ---------- opening and closing ---------- */
 const close = () => { if (page.hidden) return; page.hidden = true; picked = null; document.body.classList.remove("nexus"); B.reframe(); save(); };
 const open = () => {
-  window.aetherAgents?.close(); window.aetherFiles?.close();
+  window.aetherAgents?.close(); window.aetherFiles?.close(); window.aetherAudit?.close();
   if (B.busy) B.clear();
   B.setShape(1); B.wake(false); // the head stands in the middle, its brain asleep
   page.hidden = false; document.body.classList.add("nexus"); B.reframe(); save(); draw(); ask();

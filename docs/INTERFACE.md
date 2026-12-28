@@ -10,7 +10,7 @@ defined in `agents/errors.py` and reused by `files`.
 
 ```python
 providers() -> [ {"id": "claude" | "codex" | "antigravity", "name": str, "available": bool, "reason": str,
-                  "closes": bool,
+                  "closes": [str],
                   "models": [ {"id": str, "efforts": [str], "default_effort": str, "write": bool, "work": bool} ]} ]
 start(provider, model, effort, prompt, cwd, mode="read") -> run_id        # mode: "read" | "write" | "work"
 events(run_id, after=0) -> [event]                                       # only events with seq > after
@@ -55,7 +55,8 @@ Rules:
   so use trusted projects only. File events report the net changes visible at the end of the run.
   Codex exposes only AETHER tools and uses workspace-write for commands, with network access off unless
   explicitly approved for a command. Claude uses a restricted stream-json session with manual permissions.
-- `closes` (K11): true when no mode of this provider can read, search or change the closed names of `files/service.py` inside `cwd`.
+- `closes` (K11, list since 2026-12-28): the modes in which this provider cannot read, search or change the closed names of `files/service.py` inside `cwd`.
+  Now `["work"]` for Claude and `[]` for Codex. Commands in such a folder always ask the person, because a started program can open any file.
   Both providers currently return false. The panel keeps its guard and the runner checks the selected tree
   before launch, refusing closed files and links. It skips Git metadata directories. This preflight cannot
   guarantee isolation from arbitrary shell commands or later changes.

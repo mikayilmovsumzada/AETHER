@@ -1,4 +1,4 @@
-// The master folder: its name under CORTEX, and the list to change it.
+// The master folder: its name under AETHER, and the list to change it.
 {
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const api = async (path, body) => {

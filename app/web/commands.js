@@ -16,8 +16,9 @@ const parse = (text) => {
   if (!words.length) return null;
   if (all === "komek" || all === "?") return { do: "help" };
   if (all === "agentler" || all === "agent" || all === "agentleri ac" || all === "ac agentleri") return { do: "agents" };
-  if (["jurnal", "audit", "jurnali ac", "ac jurnali", "jurnal ac", "ac jurnal", "jurnali goster", "goster jurnali"].includes(all)) return { do: "journal" };
-  if (/^(ac |goster )?(auditpulse(-?u)?|komputer jurnali)( ac| goster)?$/.test(all)) return { do: "journal", src: "computer" };
+  if (["jurnal", "jurnali ac", "ac jurnali", "jurnal ac", "ac jurnal", "jurnali goster", "goster jurnali"].includes(all)) return { do: "journal" };
+  if (/^(ac |goster )?(audit(i|-i)?|auditpulse(-?u)?|audit pulse(-?u)?)( ac| goster)?$/.test(all)) return { do: "audit" };
+  if (/^(ac |goster )?komputer jurnali(ni)?( ac| goster)?$/.test(all)) return { do: "journal", src: "computer" };
   if (/^(ac |goster )?(fayllar|fayllari|fayl paneli|fayl panelini)( ac| goster)?$/.test(all)) return { do: "files" };
   if (/^(ac |goster )?(nexus(-?u)?|xidmetler(i)?)( ac| goster)?$/.test(all)) return { do: "nexus" };
   if (/^(esas )?(qovluq|qovlugu)( deyis| sec)?$/.test(all) || all === "deyis qovlugu") return { do: "root" };

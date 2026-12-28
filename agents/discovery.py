@@ -32,7 +32,8 @@ def providers():
             "id": provider_id,
             "name": name,
             "available": bool(models),
-            "closes": False,
+            # The modes that keep out of protected files by themselves.
+            "closes": ["work"] if provider_id == "claude" and any(m.get("work") for m in models) else [],
             "reason": reason,
             "models": models,
         })
@@ -40,7 +41,7 @@ def providers():
         "id": "antigravity",
         "name": "Antigravity",
         "available": False,
-        "closes": False,
+        "closes": [],
         "reason": "Antigravity adapteri hələ hazır deyil.",
         "models": [],
     })

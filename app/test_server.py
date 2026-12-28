@@ -215,7 +215,7 @@ class CardsTest(unittest.TestCase):
         for patch in (mock.patch.object(server.build, "ROOT", self.root),):
             patch.start()
             self.addCleanup(patch.stop)
-        self.live, self.started, self.closes, self.broken = {}, [], False, False
+        self.live, self.started, self.closes, self.broken = {}, [], [], False
         fake = mock.Mock(start=self.begin, runs=lambda: [], stop=lambda run_id: self.live.__setitem__(run_id, True),
                          events=lambda run_id, after=0: [{"seq": 1, "type": "finished", "status": "ok"}] if self.live[run_id] and not after else [],
                          providers=lambda: [{"id": "claude", "closes": self.closes, "models": []}])
@@ -270,14 +270,16 @@ class CardsTest(unittest.TestCase):
                     self.agents.start(self.job(folder=folder, mode=mode))
                 self.assertEqual(raised.exception.code, "closed_files")
         self.assertEqual(self.started, [])
-        self.closes = True
-        self.agents.start(self.job(folder="keys"))
+        self.closes = ["work"]
+        with self.assertRaises(server.agentapi.Refused):
+            self.agents.start(self.job(folder="keys", mode="read"))
+        self.agents.start(self.job(folder="keys", mode="work"))
         self.assertEqual(self.started[-1][0], "keys")
 
     def test_one_working_agent_in_a_folder_the_rest_in_line(self):
         first = self.agents.start(self.job())["run_id"]
         second = self.agents.start(self.job(prompt="iki"))["run_id"]
-        self.closes = True
+        self.closes = ["read", "work"]
         whole = self.agents.start(self.job(prompt="hamısı", folder=""))["run_id"]
         self.agents.start(self.job(prompt="ctf", folder="ctf"))  # behind the job for the whole folder
         self.agents.start(self.job(prompt="oxu", mode="read"))  # reading does not wait

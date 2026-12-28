@@ -15,9 +15,7 @@ from files import transfer
 
 class MasterTests(unittest.TestCase):
     def setUp(self):
-        data = Path(__file__).resolve().parents[1] / "data"
-        data.mkdir(exist_ok=True)
-        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=data)))
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.base = self.home / "projects" / "AETHER"
         self.settings = self.base / "cortex" / "root.txt"
         self.settings.parent.mkdir(parents=True)
