@@ -40,6 +40,7 @@ import master  # noqa: E402
 import memory  # noqa: E402
 import rest  # noqa: E402
 import nexus as services  # noqa: E402
+import feeling  # noqa: E402
 import mouth  # noqa: E402
 import speaker  # noqa: E402
 import watch  # noqa: E402
@@ -237,7 +238,9 @@ class Handler(endir.Handler):
         if path == "/api/ear":
             return self.answer(self.server.ear.wake)
         if path == "/api/mouth":
-            return self.sound(body) if "text" in body else self.answer(self.server.mouth.wake if body.get("wake") is True else self.server.mouth.look)
+            return self.sound(self.server.mouth, body, "audio/wav") if "text" in body else self.answer(self.server.mouth.wake if body.get("wake") is True else self.server.mouth.look)
+        if path == "/api/feeling":
+            return self.sound(self.server.feeling, body, "audio/wav") if "text" in body else self.answer(lambda: self.server.feeling.do(body))
         if path == "/api/speaker":
             voice = self.server.speaker
             return self.answer(lambda: voice.tell(body["tell"]) if "tell" in body else voice.say(body) if "text" in body else voice.hush() if "hush" in body else voice.wake())
@@ -328,12 +331,12 @@ class Handler(endir.Handler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def sound(self, body):
+    def sound(self, voice, body, kind):
         try:
-            made = self.server.mouth.say(body)
+            made = voice.say(body)
         except agentapi.Refused as e:
             return self.answer(lambda e=e: refuse(e))
-        self.send(made, "audio/wav")
+        self.send(made, kind)
 
     def show(self, path):
         e = build.ext(path)
@@ -405,6 +408,7 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.chat.watch = watch.Watch(server.chat, server)
     server.ear = ear.Ear(lambda: [c["name"] for c in server.agents.mine()] + [g["name"] for g in server.map.groups])
     server.mouth = mouth.Mouth()
+    server.feeling = feeling.Feeling(mouth=server.mouth)
     server.speaker = speaker.Speaker(lambda: open_in(EDGE, *speaker.arguments(server.address() + "&speaker", server.server_port)))
     server.code = code()
     return server

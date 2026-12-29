@@ -66,12 +66,18 @@ SƏSLƏ DANIŞMAQ (cavabı bu kompüterdəki Etherion və ya Etherial oxuyur)
   Dayandırmaq: Esc, mikrofon düyməsi və ya «dayan» demək. Bir dəqiqə səs gəlməsə, mikrofon özü sönür.
   Dinamik düyməsi: yazdığınız suallara və qısa əmrlərə də səslə cavab verir (pəncərə açan əmrə «Açıldı» deyir). Yanındakı ox: səsi seçmək (Etherion 1.0 kişi,
       Etherial 1.0 qadın, Babək və Banu Edge-dən) və robotik effekt. Sözlə də olur: «qadın səsinə keç», «robotik effekti söndür».
+  Hisslə danışmaq (istəyə bağlı): səs seçimi menyusunda «Emosiyalı cümlələr» bölməsinə öz ElevenLabs açarınızı yazın (hesab 18 yaşdan).
+      Sonra: «"Alo? Kimsə var orada?" cümləsini qorxu ilə de». Sevinc, kədər, qəzəb, pıçıltı da olur. Uğurunuzu, pis xəbəri
+      yazanda və zarafatda hissi özü seçir. Robotik effekt bu cümlələrə də qoşulur. Yalnız belə cümlənin mətni
+      ElevenLabs-ə gedir və kredit xərcləyir, qalanını Etherion və ya Etherial oxuyur. Menyudan söndürmək və açarı silmək olar.
+      Emosiyanı Etherion-un öz səsi ilə eşitmək üçün: menyuda «Nümunə hazırla», ElevenLabs-də Voices, Instant Voice Clone,
+      həmin faylı yükləyin, yaranan səsin ID-sini menyuya yazın. Bunsuz Abbas səsi oxuyur.
   Xarici sözlər ekranda öz yazılışında qalır, səs onları oxunuşu ilə deyir (Linux: «linuks»). Səhv deyilən sözü app\oxunus.txt
       siyahısına yazıb (söz = oxunuşu) F5 basın.
   IDENTITY-nin özü haqqında bildikləri: app\identity.md (ingiliscə). Dəyişsəniz, növbəti mesajdan işləyir.
   Fayl dəyişən agentə tapşırıq səslə «hə» deməklə getmir, kartdakı düyməni basın.
   Mikrofonu açandan sonra ilk cümlə yarım dəqiqəyə qədər gecikə bilər (səs tanıma yüklənir), sonrakılar dərhal yazılır.
-  Səsiniz kompüterdən çıxmır. Cavabın mətni yalnız Babək və ya Banu oxuyanda Microsoft-a gedir (internet lazımdır).
+  Səsiniz kompüterdən çıxmır. Cavabın mətni yalnız Babək və ya Banu oxuyanda Microsoft-a, hisslə deyilən cümlə isə (qoşmusunuzsa) ElevenLabs-ə gedir.
   Lokal səs açılmasa (məsələn, videokartı oyun tutub), cavabı Edge oxuyur. Lokal səsin faylları: C:\Users\user\.aether\voice
 
 QISA ƏMRLƏR (həmin sətirdə, dərhal işləyir)

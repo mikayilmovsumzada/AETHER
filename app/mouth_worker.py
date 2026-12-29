@@ -60,6 +60,13 @@ def wav(x):
     return out.getvalue()
 
 
+def finish(raw, effect):
+    """A sound made elsewhere (app/feeling.py) gets the effect and the loudness of our own ones."""
+    import numpy as np
+    sound = np.frombuffer(raw[:len(raw) // 2 * 2], "<i2") / 32768
+    return wav(level(metal(sound) if effect else sound))
+
+
 class Voice:
     def __init__(self, home):
         import torch
@@ -106,7 +113,10 @@ def main():
     for line in sys.stdin.buffer:
         try:
             order, sound, answer = json.loads(line), b"", {"error": "missing"}
-            if voice:
+            if "pcm" in order:
+                sound = finish(sys.stdin.buffer.read(order["pcm"]), order["metal"])
+                answer = {"size": len(sound)}
+            elif voice:
                 sound = voice.say(order["text"], order["voice"], order["metal"])
                 answer = {"size": len(sound)}
         except Exception:

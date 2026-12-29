@@ -214,6 +214,35 @@ def line(words):
     return found[1].strip() if re.search(r"teleffuz e|seslendir|tekrarla|tekrar (et|de)|\bucadan\b|\bsoyle|\bde(yin|yerdin|yesen)?\W*$", rest) else ""
 
 
+# How the person asks for a feeling, in plain letters; the names are those of feeling.MOODS.
+FEELS = {"picilti": r"picilti|picildayaraq", "aglamaq": r"aglayaraq|aglaya aglaya|aglamsin\w*", "qisqiriq": r"qisqiraraq|qisqira qisqira|bagiraraq", "gulus": r"gulerek|gule gule",
+         "qorxu": r"qorxu(yla| ile| ve | hiss| dolu| olsun)|qorxmus|qorxaraq|qorxa qorxa", "stress": r"stres+(le\b| ile| hiss)|stresli", "heyecan": r"heyecan(la\b| ile|li)",
+         "sevinc": r"sevinc(le\b| ile|li)|sevinerek|xosbextlikle", "keder": r"keder(le\b| ile|li)|qemgin|qemli", "qezeb": r"qezeb(le\b| ile|li)|hirs(le\b| ile|li)|esebi",
+         "teeccub": r"teeccub(le\b| ile|lu)|heyret(le\b| ile)", "yorgun": r"yorgun", "mehriban": r"mehriban"}
+
+
+def mood(words):
+    """The feeling it was asked to say something with, or nothing."""
+    rest = plain(re.sub(r'["«“].*?["»”]', " ", words, flags=re.S))
+    if re.search(r"\bnece\b|\bnedir\b|tercume|menasi|\byaz", rest) or not re.search(r"\b(de|deyin|deyersen|soyle\w*|tekrar\w*|seslendir\w*|teleffuz|danis|danisin|oxu|oxuyun)\b", rest):
+        return ""
+    return next((name for name, asked in FEELS.items() if re.search(rf"\b(?:{asked})", rest)), "")
+
+
+# What the person tells that moves: the small model does not mark it itself, so the program does.
+STIRS = {"gulus": r"\b(zarafat|letife)\w*( \w+)? (de|et|danis|ele)\b|\bguldur meni",
+         "sevinc": r"\b(qazandim|qazandiq|uddum|udduq|bacardim|bacardiq|ugurla kecdi|qebul olundum|ad gunum\w*|sevinirem|cox xosbextem|(imtahan|sinaq|musahibe)\w* (\w+ )?kecdim)\b",
+         "mehriban": r"\b(kefim (hec )?yoxdu\w*|(cox )?pisem|darixiram|qemginem|kederliyem|xesteyem|xestelenmisem|yorulmusam|yoruldum|aglayiram|ureyim sixilir|qorxuram|tekem|kesildim|udu[zs]dum|alinmadi|itirdim|rehmete getdi|vefat etdi)\b"}
+
+
+def stirred(words):
+    """The feeling of an answer to what the person tells about themselves, or nothing."""
+    said = plain(words)
+    if len(said.split()) > 25 or re.search(r"\bnedir\b|\bne demek|tercume|menasi|\byaz\w*\b|cumle|[\"«“]", said):
+        return ""
+    return next((name for name, told in STIRS.items() if re.search(told, said) and not (name == "sevinc" and "?" in words)), "")
+
+
 INTRO = ("Mən IDENTITY, AETHER-in mərkəzi zəkasıyam. AETHER sizin idarə etdiyiniz mühitdir, burada fərqli modellərlə işləyən agentlər bir yerə toplanıb. "
          "Mən istəyinizi başa düşür, işi uyğun agentə hazırlayır və nəticəni sizə çatdırıram. İstiqaməti siz verirsiniz, zəkanı mən əlaqələndirirəm.")
 OTHERS = {"chat ?gpt": "ChatGPT", "gpt": "GPT", "gemma": "Gemma", "claude": "Claude", "klod": "Claude", "gemini": "Gemini", "qwen": "Qwen", "llama": "Llama", "deepseek": "DeepSeek", "siri": "Siri", "copilot": "Copilot"}
@@ -379,10 +408,15 @@ class Local:
         about = [shown for name, shown in OTHERS.items() if re.search(rf"\b{name}", plain(words))]
         if about and step["do"] == "talk" and not taught:  # asked about another model it began to speak as that model
             turns[-1]["content"] += f" Söhbət {about[0]} haqqındadır, sənin haqqında deyil. Onu kənardan izah et, cümləyə «{about[0]}» sözü ilə başla, «mən» yazma."
+        if step["do"] == "talk" and mood(words):
+            yield f"⟦{mood(words)}⟧"  # the program marks it: the small model forgets to
         if step["do"] == "talk" and not taught and line(words):
             self.turns = [*turns, {"role": "assistant", "content": line(words)}]
             yield line(words)
             return
+        stir = step["do"] == "talk" and not taught and not mood(words) and stirred(words)
+        if stir:
+            yield f"⟦{stir}⟧"
         whole = held = back = ""
         for piece in self.words(turns):
             if cuts != self.cuts:
@@ -397,6 +431,10 @@ class Local:
             wait = re.search(r"(?<!\w)(?:mən|adım)(?!\w)[^.!?\n]*$|(?<!\w)(?:m|mə|a|ad|adı)$", back, re.I)
             piece, back = honest(back[:wait.start()] if wait else back), back[wait.start():] if wait else ""
             whole += piece
+            ends = [m.start(1) for m in re.finditer(r"[.!?…]+(\s)", whole)] if stir else []
+            if len(ends) > 1:  # only its first two sentences
+                at, stir = ends[1] - len(whole) + len(piece), ""
+                piece = f"{piece[:at]}⟦/⟧{piece[at:]}"
             if piece:
                 yield piece
         if back and cuts == self.cuts:

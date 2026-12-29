@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import brief
 import build
+import feeling
 import local
 import memory
 import mouth
@@ -52,6 +53,8 @@ Səninlə hər şey haqqında danışmaq olar: söhbət, sual, məsləhət, fiki
 Danışıq tərzi: düzgün, təbii Azərbaycan dili, «siz». Canlı və qısa ol, adətən 1-3 cümlə, geniş izah istənəndə daha çox. Cavabın səslə də oxunur: markdown, siyahı işarəsi, emoji, uzun yol və ünvan yazma, faylı adı ilə de. Eyni sözləri təkrarlama, hər dəfə «başqa nə edim» soruşma. Bilmədiyini və ya görmədiyini düz de, nəticəni görmədən «etdim» demə.
 
 Səs yalnız Azərbaycan hərflərini oxuya bilir. Ona görə Azərbaycan dilində olmayan hər sözün, adın və hərfi qısaltmanın düz yanında, boşluqsuz, ⟨⟩ içində orijinal tələffüzünü Azərbaycan hərfləri ilə yaz, şəkilçi varsa, onunla birlikdə: Linux⟨linuks⟩, bash-da⟨bəşdə⟩, Wireshark-ı⟨vayrşarkı⟩, SQL⟨es-kyu-el⟩, Shakespeare⟨şekspir⟩. Sözün özü həmişə orijinal yazılışında qalır. İki sözdürsə, hərəsinə ayrıca yaz. Azərbaycan dilində işlənən sözlərə (server, fayl, sayt) və @@ sətirlərinə bunu yazma. İstifadəçi bu işarələri görmür.
+
+İstifadəçi bir şeyi hisslə (qorxu, sevinc, pıçıltı ilə) deməyi istəyəndə yalnız həmin sözləri işarələrin arasında yaz: ⟦qorxu⟧ Alo? Kimsə var orada? ⟦/⟧. Hisslər: qorxu, stress, həyəcan, sevinc, kədər, ağlamaq, qəzəb, təəccüb, yorğun, mehriban, gülüş, pıçıltı, qışqırıq. İstifadəçi işarəni görmür. Bir mətnə bir işarə qoy, bir neçə hiss istənsə, ən güclüsünü seç və mətni bölmə. İstəməyəndə də, söhbətin özü həqiqətən hiss doğuranda (uğur, təbrik, pis xəbər, təsəlli, təəccüb, zarafat) hissi özün seç və yalnız həmin bir-iki qısa cümləni işarələ. Adi sualda, izahda, iş cavabında, siyahıda və sadə salamda işarə qoyma. Verilən cümləni aktyor kimi olduğu kimi de, ona cavab vermə. Emosiyalı səs qoşulmayıbsa, həmin sözlər adi səslə oxunur, ona görə səsinin necə alındığını iddia etmə.
 
 Sən bir iş görmək üçün ayrıca sətirdə @@ və JSON yazırsan. İstifadəçi bu sətirləri görmür.
 
@@ -232,7 +235,8 @@ class Brain:
             pass
 
 
-SOUND = re.compile(r"([^\s⟨⟩]*?)([.,!?…:;»”\")\]]*)⟨([^⟨⟩\n]*)⟩")  # Linux⟨linuks⟩: what is written and how it sounds
+MARK = re.compile(r"⟦([^⟦⟧\n]{0,20})⟧")  # ⟦qorxu⟧ ... ⟦/⟧: with what feeling the voice says it (app/feeling.py)
+SOUND = re.compile(r"([^\s⟨⟩⟦⟧]*?)([.,!?…:;»”\")\]]*)⟨([^⟨⟩\n]*)⟩")  # Linux⟨linuks⟩: what is written and how it sounds
 UNSURE = re.compile(r"[^\s⟨⟩]*(⟨[^⟨⟩\n]{0,80})?$")  # a word whose sound may still follow
 
 
@@ -266,11 +270,17 @@ class Sounds:
         self.held += piece
         at = len(self.held) if end else UNSURE.search(self.held).start()
         ready, self.held = self.held[:at], self.held[at:]
-        return written(ready), re.sub("[⟨⟩]", "", SOUND.sub(self.sound, ready))
+        return written(ready), re.sub("[⟨⟩]", "", MARK.sub(mark, SOUND.sub(self.sound, ready)))
+
+
+def mark(found):
+    """A mark the voice knows, in the one way of writing it; any other is dropped."""
+    mood = fold(found[1]).strip()
+    return f"⟦{mood}⟧" if mood in feeling.MOODS or mood == "/" else ""
 
 
 def written(text):
-    return re.sub("[⟨⟩]", "", SOUND.sub(r"\1\2", text))
+    return re.sub("[⟨⟩]", "", MARK.sub("", SOUND.sub(r"\1\2", text)))
 
 
 ORDER = re.compile(r'@@|@\s*\{\s*"do"')  # sometimes it writes only one @
@@ -873,7 +883,7 @@ class Chat:
     def show(self, turn, text, sound, before):
         if not before.strip():
             text, sound = text.lstrip(), sound.lstrip()
-        if text:
+        if text or MARK.search(sound):
             self.tell("text", turn, text=text, **({"say": sound} if sound != text else {}))
         return text
 

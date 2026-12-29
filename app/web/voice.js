@@ -13,9 +13,10 @@ const V = window.aetherVoice = {
   get name() { return saved.name; }, set name(v) { saved.name = v; save(); },
   get metal() { return saved.metal !== false; }, set metal(v) { saved.metal = !!v; save(); },
   get told() { return !!saved.told; }, set told(v) { saved.told = v; save(); },
+  feels: [], // the voices whose sentences with a feeling ElevenLabs says (app/feeling.py)
   listening: false, hearing: false, speaking: false, level: 0,
   get taking() { return !!take; }, // the person is saying something right now
-  change() {}, heard() {}, problem() {}, held: () => false, // the chat puts its own here
+  change() {}, heard() {}, problem() {}, unfelt() {}, held: () => false, // the chat puts its own here
 };
 
 /* ---------- speaking ---------- */
@@ -48,16 +49,22 @@ const edge = async () => (far.up && !voices().length ? far.wake() : (await own()
 // The voices of this computer. A sentence is made while the one before it is being said.
 const near = {
   names: [], live: new Set(), made: Promise.resolve(), told: Promise.resolve(), ctx: null, src: null, stop: null,
-  ask(body, signal) { return fetch("/api/mouth", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); },
+  ask(body, signal, where = "mouth") { return fetch("/api/" + where, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); },
   // `Etherion` means its newest version, `Etherion 1.0` that one.
   get name() { return EDGE.includes(saved.name) ? "" : near.names.find((n) => n === saved.name) || near.names.find((n) => n.split(" ")[0] === saved.name.split(" ")[0]) || near.names[0] || ""; },
   async look(wake) { try { const r = await near.ask({ wake }); near.names = r.ok ? (await r.json()).voices : []; } catch { near.names = []; } return !!near.name; },
-  speak(u, text) {
-    const job = { u, text, name: near.name, metal: V.metal, stop: new AbortController() }; near.live.add(job);
+  speak(u, text, mood = "") {
+    const job = { u, text, mood, name: near.name, metal: V.metal, stop: new AbortController() }; near.live.add(job);
     const sound = near.made.then(async () => {
       if (!near.live.has(job)) return null;
       near.ctx ||= new AudioContext(); if (near.ctx.state !== "running") await Promise.race([near.ctx.resume(), new Promise((r) => setTimeout(r, 900))]);
       if (near.ctx.state !== "running") throw new Error("still"); // the page may not sound before the first click
+      if (job.mood) { // when it cannot, the voice of this computer says the same words
+        try {
+          const r = await near.ask({ text: job.text, mood: job.mood, name: job.name, metal: job.metal }, job.stop.signal, "feeling"); if (!r.ok) throw new Error((await r.json()).message);
+          return await near.ctx.decodeAudioData(await r.arrayBuffer());
+        } catch (e) { if (!near.live.has(job)) return null; V.unfelt(e.name === "Error" ? e.message : "Emosiyalı səs açılmadı."); }
+      }
       const r = await near.ask({ text: job.text, name: job.name, metal: job.metal }, job.stop.signal); if (!r.ok) throw new Error((await r.json()).code);
       return near.ctx.decodeAudioData(await r.arrayBuffer());
     });
@@ -87,6 +94,7 @@ const byEdge = (u, said) => {
 };
 V.voices = async () => { await near.look(); return [...near.names.map((name) => ({ name, own: true, on: near.name === name })), ...EDGE.map((name) => ({ name, own: false, on: !near.name && edgeName() === name }))]; };
 V.local = () => !!near.name;
+Object.defineProperty(V, "now", { get: () => near.name }); // the full name of the voice of this computer that speaks
 // Whether the page may sound without having been touched: a word of its own can come before the first click.
 V.free = async () => {
   if (navigator.userActivation?.hasBeenActive) return true;
@@ -107,8 +115,9 @@ const sound = (word) => {
   return word.includes("-") ? word.split("-").map((w) => known(w) || w).join("-") : word;
 };
 V.sound = (text) => text.replace(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu, sound);
-let buffer = "", waiting = [];
-const utter = (text) => {
+let buffer = "", mood = "", waiting = [];
+const feels = () => V.feels.includes(near.name.split(" ")[0]);
+const utter = (text, mood = "") => {
   const said = V.sound(text.replace(/[*_`#|<>~]+/g, " ").replace(/https?:\/\/\S+/g, "keçid").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim());
   if (!/[\p{L}\p{N}]/u.test(said)) return;
   const local = !!near.name; if (!local && !voice() && !far.up) return;
@@ -121,15 +130,25 @@ const utter = (text) => {
   };
   u.onboundary = (e) => { if (e.name && e.name !== "word") return; words = true; const word = said.slice(e.charIndex).match(/^[^\s]+/); if (word) H.say(word[0], 58); };
   u.onend = over; u.onerror = (e) => { if (!["interrupted", "canceled"].includes(e.error)) V.problem("speak"); over(); };
-  if (local) near.speak(u, said); else byEdge(u, said);
+  if (local) near.speak(u, said, feels() ? mood : ""); else byEdge(u, said);
 };
 // Text arrives in pieces; every finished sentence is said at once.
-V.speak = (piece) => {
-  buffer += piece; let m;
+const cut = () => {
+  let m;
+  if (mood && feels()) { // what has a feeling is said in one breath, unless it is long
+    while (buffer.length > 380) { const ends = [...buffer.slice(0, 380).matchAll(/[.!?…](?=\s)/g)], n = ends.length ? ends.at(-1).index + 1 : 380; utter(buffer.slice(0, n), mood); buffer = buffer.slice(n); }
+    return;
+  }
   while ((m = /^[\s\S]*?(?:[.!?…](?=\s)|\n)/.exec(buffer))) { buffer = buffer.slice(m[0].length); utter(m[0]); }
 };
-V.flush = () => { utter(buffer); buffer = ""; };
-V.hush = () => { buffer = ""; waiting = []; V.speaking = false; synth?.cancel(); far.cancel(); near.cancel(); H.say(""); };
+// `⟦qorxu⟧ … ⟦/⟧` says with what feeling the words between are said (app/chat.py).
+V.speak = (piece) => {
+  buffer += piece; let m;
+  while ((m = /⟦([^⟦⟧]*)⟧/.exec(buffer))) { const rest = buffer.slice(m.index + m[0].length); buffer = buffer.slice(0, m.index); cut(); utter(buffer, mood); buffer = rest; mood = m[1] === "/" ? "" : m[1]; }
+  cut();
+};
+V.flush = () => { utter(buffer, mood); buffer = mood = ""; };
+V.hush = () => { buffer = mood = ""; waiting = []; V.speaking = false; synth?.cancel(); far.cancel(); near.cancel(); H.say(""); };
 addEventListener("pagehide", () => { synth?.cancel(); if (far.live.size) fetch("/api/speaker", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: '{"hush":true}' }).catch(() => {}); });
 
 /* ---------- listening ---------- */

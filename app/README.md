@@ -36,6 +36,11 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   Pəncərənin yaddaşı `%LOCALAPPDATA%\AETHER\window`-dadır.
 - `mouth.py`, `mouth_worker.py` — Etherion və Etherial (aşağıda «Lokal səslər»). Cümlə `/api/mouth`-a gedir, WAV qayıdır; biri oxunanda növbətisi hazırlanır. Rəqəmləri
   `numerals.py` sözə çevirir. Proses səs lazım olanda açılır, 10 dəqiqə səssizlikdən sonra bağlanır və videokartı boşaldır. Test: `app.test_mouth`.
+- `feeling.py` — hisslə deyilən cümlələr (istəyə bağlı, ElevenLabs `eleven_v4`, Text to Dialogue API). Claude `⟦qorxu⟧ … ⟦/⟧` işarəsini özü yazır (istəyəndə və ya söhbət
+  hiss doğuranda), lokal beyin üçün onu `local.mood` və `local.stirred` qoyur; `chat.Sounds` işarəni yalnız `say`-də saxlayır, ekranda görünmür. Yalnız həmin mətn `/api/feeling`-dən internetə gedir, alınmasa, lokal səs oxuyur.
+  Açar `~/.aether/voice/elevenlabs.json`-da Windows ilə (DPAPI) kilidlidir, səhifəyə qaytarılmır. Gündə ən çox 3000 simvol. Səs PCM gəlir, robotik effekti ona da
+  `mouth_worker.finish` verir. Etherion və Etherial üçün ElevenLabs-dəki öz surətlərinin ID-si menyudan yazılır (nümunəni `Feeling.sample` düzəldir), ID yoxdursa, Etherion-u Abbas əvəz edir.
+  Test: `app.test_feeling` (heç nə göndərmir).
 - `speaker.py` — Edge ehtiyatı. WebView2-də Azərbaycan səsi yoxdur, ona görə görünməyən Edge `/speaker` səhifəsini açıb oxuyur və hər sözü xəbər verir (`/api/speaker`),
   dodaqlar ona görə tərpənir. 5 dəqiqə səssizlikdən sonra bağlanır. Test: `app.test_speaker`.
 - `identity.md` — IDENTITY kimdir: istifadəçinin öz mətni, söhbətin sistem təlimatının əvvəlinə düşür. Real imkanlar və qaydalar `chat.py`-dakı `GUIDE`-dadır, fərq olsa, o üstündür.

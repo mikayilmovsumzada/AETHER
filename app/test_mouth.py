@@ -100,6 +100,14 @@ class MouthTest(unittest.TestCase):
         self.mouth.failed = time.monotonic() - mouth.AGAIN
         self.assertTrue(self.mouth.names())
 
+    def test_a_sound_from_elsewhere_gets_the_same_effect(self):
+        t = np.arange(mouth_worker.RATE) / mouth_worker.RATE
+        raw = (np.sin(2 * np.pi * 200 * t) * 3000).astype("<i2").tobytes()
+        with wave.open(io.BytesIO(mouth_worker.finish(raw + b"x", False))) as w:
+            self.assertEqual((w.getframerate(), w.getnframes()), (24000, 24000))
+        self.mouth = self.make("import sys, json\nwhat = json.loads(sys.stdin.buffer.readline())\nraw = sys.stdin.buffer.read(what['pcm'])\nsys.stdout.buffer.write(json.dumps({'size': len(raw)}).encode() + b'\\n' + raw[::-1])\nsys.stdout.flush()")
+        self.assertEqual(self.mouth.finish(b"ab\ncd", True), b"dc\nba")
+
     def test_sound_has_one_loudness_and_is_a_plain_wav(self):
         t = np.arange(mouth_worker.RATE) / mouth_worker.RATE
         for loud in (0.001, 0.2, 3):

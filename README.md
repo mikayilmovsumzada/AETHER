@@ -45,7 +45,7 @@ NEXUS-da öz xidmətlərinizi görmək üçün `app/nexus.example.json` faylın�
 ## Məxfilik
 
 - Açarlar, parollar, `.env` faylları və bazalar bağlıdır: xəritədə yalnız adları görünür, söhbət onları oxumur.
-- Mikrofonun səsi kompüterinizdə tanınır və saxlanmır. Cavabı Etherion və ya Etherial oxuyanda mətn kompüterdən çıxmır, Edge səsləri oxuyanda isə Microsoft-a gedir.
+- Mikrofonun səsi kompüterinizdə tanınır və saxlanmır. Cavabı Etherion və ya Etherial oxuyanda mətn kompüterdən çıxmır, Edge səsləri oxuyanda isə Microsoft-a gedir. Öz ElevenLabs açarınızı qoşsanız, yalnız hisslə deyilən cümlələrin mətni ElevenLabs-ə göndərilir.
 - IDENTITY-nin yaddaşı (qeydlər, xatırlatmalar, son söhbət) yalnız kompüterinizdəki `data/memory.json` faylındadır. «Yaddaş» pəncərəsində hamısını görür və silirsiniz. Beyin Claude seçilibsə, söhbət zamanı bu qeydlər də ona gedir.
 - Lokal beyin seçiləndə söhbət kompüterdən çıxmır. Beyin Claude olanda söhbət, agentlərə yazdığınız mətn və onların oxuduğu fayllar isə həmişə seçdiyiniz xidmətə (Claude və ya Codex) göndərilir.
 

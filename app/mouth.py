@@ -57,7 +57,14 @@ class Mouth(ear.Ear):
             raise Refused("bad_request", "Oxunacaq mətn yoxdur.")
         if not isinstance(name, str) or name not in self.names():
             raise Refused("no_voice", "Belə səs yoxdur.")
-        line = json.dumps({"text": numerals.spoken(" ".join(text[:LONGEST].split())), "voice": name, "metal": metal}).encode() + b"\n"
+        return self.order({"text": numerals.spoken(" ".join(text[:LONGEST].split())), "voice": name, "metal": metal})
+
+    def finish(self, raw, metal):
+        """A sound made elsewhere (16 bit, 24000 a second) as a WAV file like our own: the same loudness and robotic effect."""
+        return self.order({"pcm": len(raw), "metal": metal}, raw)
+
+    def order(self, what, raw=b""):
+        line = json.dumps(what).encode() + b"\n" + raw
         with self.lock:
             self.open()
             process = self.process

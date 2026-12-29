@@ -168,7 +168,37 @@ const menu = el("div", "panel ui"); menu.id = "voices"; menu.hidden = true; menu
 const shutMenu = (back) => { if (menu.hidden) return; menu.hidden = true; pick.setAttribute("aria-expanded", "false"); if (back) pick.focus(); };
 const HELLO = { Etherion: "Salam, mən Etherion.", Etherial: "Salam, mən Etherial.", Babək: "Salam, mən Babək.", Banu: "Salam, mən Banu." };
 const hello = async () => { V.hush(); if (await V.ready()) { V.speak(HELLO[V.name.split(" ")[0]] || "Salam."); V.flush(); } else edge(); };
+// Sentences with a feeling: ElevenLabs says them with the person's own key, which the server locks away and never gives back.
+let felt = {}, why = "";
+const feeling = async (body = {}) => { felt = await api("feeling", body); V.feels = felt.on ? felt.voices : []; why = ""; };
+feeling().catch(() => {});
+V.unfelt = (text) => { if (text === why) return; why = text; note(text + " Bu cümləni adi səs oxuyur."); };
+const drawFeeling = () => {
+  const part = el("div", "feels"), say = el("p"), redo = async (body) => { try { await feeling(body); part.replaceWith(drawFeeling()); menu.querySelector(".feels input,.feels button")?.focus(); } catch (x) { say.textContent = x.message; } };
+  part.append(el("b", "title", "Emosiyalı cümlələr"));
+  if (felt.key) {
+    const on = el("label", "check"), box = el("input"), foot = el("div", "foot"), test = el("button", "", "Sına"), off = el("button", "", "Açarı sil"); box.type = "checkbox"; box.checked = felt.on; on.append(box, el("span", "", "ElevenLabs ilə oxu")); test.type = off.type = "button"; test.disabled = !V.feels.includes(V.now.split(" ")[0]);
+    box.onchange = () => redo({ on: box.checked }); off.onclick = () => redo({ key: null }); foot.append(test, off);
+    test.onclick = async () => { V.hush(); why = ""; if (await V.ready()) { V.speak("⟦qorxu⟧Alo? Kimsə var orada?"); V.flush(); } };
+    say.textContent = "Yalnız hisslə deyilən cümlələrin mətni ElevenLabs-ə gedir və kredit xərcləyir. Robotik effekt onlara da qoşulur."; part.append(on, foot, say);
+    // The copy of our own voice at ElevenLabs: the person makes it there from the sample and writes its id here.
+    const family = V.now.split(" ")[0];
+    if (["Etherion", "Etherial"].includes(family)) {
+      const own = felt.own.includes(family), told = el("p"), f = el("form"), id = el("input"), ok = el("button", "", own ? "Dəyiş" : "Yaz"), row = el("div", "foot"), make = el("button", "", "Nümunə hazırla"), drop = el("button", "", "Səsi ayır");
+      told.textContent = own ? family + " emosiyanı öz səsi ilə deyir." : (family === "Etherion" ? "Hələ Abbas səsi ilə deyir. " : "Etherial üçün hələ səs yoxdur. ") + "Öz səsi üçün: nümunəni hazırlayın, ElevenLabs-də ondan «Instant Voice Clone» yaradın, səsin ID-sini bura yazın.";
+      id.placeholder = family + " səs ID-si"; id.autocomplete = "off"; id.setAttribute("aria-label", family + " səs ID-si"); f.append(id, ok); f.onsubmit = (e) => { e.preventDefault(); redo({ family, voice: id.value }); };
+      make.type = drop.type = "button"; drop.onclick = () => redo({ family, voice: null });
+      make.onclick = async () => { make.disabled = true; told.textContent = "Hazırlanır, bir dəqiqəyə qədər çəkə bilər."; try { const r = await api("feeling", { sample: V.now }); told.textContent = `Hazırdır (${r.seconds} saniyə): ${r.path}`; } catch (x) { told.textContent = x.message; } make.disabled = false; };
+      row.append(make); if (own) row.append(drop); part.append(told, f, row);
+    }
+  } else {
+    const f = el("form"), key = el("input"), ok = el("button", "", "Qoş"); key.type = "password"; key.autocomplete = "off"; key.placeholder = "ElevenLabs API açarı"; key.setAttribute("aria-label", "ElevenLabs API açarı"); f.append(key, ok);
+    say.textContent = "Qorxu, sevinc kimi hisslə deyilən cümlələri ElevenLabs oxuya bilər. Bunun üçün öz hesabınız (18 yaşdan) və açarınız lazımdır. Açar bu kompüterdə qorunub saxlanır."; f.onsubmit = (e) => { e.preventDefault(); const typed = key.value; key.value = ""; redo({ key: typed }); }; part.append(f, say);
+  }
+  return part;
+};
 const drawMenu = async () => {
+  await feeling().catch(() => {});
   const all = await V.voices(), near = all.some((v) => v.own); menu.replaceChildren(el("b", "title", "Səs"));
   all.forEach((v) => {
     const b = el("button", "folder"), what = /^Etheri(on|al)/.exec(v.name); b.type = "button"; b.setAttribute("aria-pressed", v.on);
@@ -178,6 +208,7 @@ const drawMenu = async () => {
   if (near) {
     const metal = el("label", "check"), box = el("input"); box.type = "checkbox"; box.checked = V.metal; box.disabled = !V.local(); metal.append(box, el("span", "", "Robotik effekt")); menu.append(metal);
     box.onchange = () => { V.metal = box.checked; hello(); };
+    menu.append(drawFeeling());
   } else menu.append(el("p", "", "Etherion və Etherial bu kompüterdə tapılmadı və ya videokart onları aça bilmədi."));
 };
 pick.setAttribute("aria-haspopup", "dialog"); pick.setAttribute("aria-expanded", "false");

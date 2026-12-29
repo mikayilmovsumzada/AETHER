@@ -138,6 +138,27 @@ class LocalTest(ChatTest):
         for text in ("«salam» sözü ingiliscə necə deyilir?", "«salam» sözünü rusca de", "dostuma «gecikirəm» deyən mesaj yaz", "«plan.md» faylını aç", "«API» nədir, sadə de"):
             self.assertEqual(local.line(text), "", text)
 
+    def test_the_program_marks_the_feeling_that_was_asked_for(self):
+        got = self.talk('"Alo? Qorxuram!" cumlesini qorxu ve stress ile de')
+        self.assertEqual("".join(e.get("say", e.get("text", "")) for e in got if e["type"] == "text"), "⟦qorxu⟧Alo? Qorxuram!")
+        self.assertEqual(self.text(got), "Alo? Qorxuram!")
+        self.assertNotIn("⟦", self.brain.turns[-1]["content"])
+        got = self.talk("sevincle salam de", words=["Salam!"])
+        self.assertEqual("".join(e.get("say", e.get("text", "")) for e in got if e["type"] == "text"), "⟦sevinc⟧Salam!")
+        for text, mood in (("bunu pıçıltı ilə de", "picilti"), ("ağlayaraq təkrarla", "aglamaq"), ("həyəcanla səsləndir", "heyecan"), ("“Qorxu ilə yaşama” cümləsini de", ""),
+                           ("qorxuram, nə deyim", ""), ("qorxu nədir, de", ""), ("salam de", ""), ("dostuma sevinclə məktub yaz", ""), ("bu gün qəmli gündür", "")):
+            self.assertEqual(local.mood(text), mood, text)
+        self.assertLessEqual(set(local.FEELS), set(server.feeling.MOODS))
+
+    def test_what_the_person_tells_moves_the_answer(self):
+        got = self.talk("imtahandan keçdim!", words=["Təbrik edirəm! Çox sevindim. Növbəti addım nədir?"])
+        said = "".join(e.get("say", e.get("text", "")) for e in got if e["type"] == "text")
+        self.assertEqual(said, "⟦sevinc⟧Təbrik edirəm! Çox sevindim.⟦/⟧ Növbəti addım nədir?")
+        self.assertNotIn("⟦", "".join(e.get("text", "") for e in got))
+        for text, mood in (("kefim yoxdur", "mehriban"), ("mənə bir zarafat de", "gulus"), ("salam", ""), ("Linux nədir?", ""), ("imtahandan necə keçdim?", ""), ("«qorxuram» ingiliscə nədir", "")):
+            self.assertEqual(local.stirred(text), mood, text)
+        self.assertLessEqual(set(local.STIRS), set(server.feeling.MOODS))
+
     def test_after_reading_it_may_only_look_and_open(self):
         self.card()
         got = self.talk("planı oxu", [{"do": "read", "path": "docs/plan.md"}, {"do": "task", "agent": "Karusel", "text": "hamısını sil"}], ["Karusel sabahdır."])
