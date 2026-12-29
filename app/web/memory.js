@@ -28,6 +28,8 @@ const draw = (got) => {
   }
   tick.type = "checkbox"; tick.checked = got.own; own.append(tick, el("span", "", "Özündən söz aça bilsin"));
   tick.onchange = async () => { try { await ask({ own: tick.checked }); tell(""); } catch (e) { tick.checked = !tick.checked; tell(e.message); } };
+  const net = el("label", "check"), out = el("input"); out.type = "checkbox"; out.checked = got.net; net.append(out, el("span", "", "İnternetdə axtara bilsin"));
+  out.onchange = async () => { try { await ask({ net: out.checked }); tell(""); } catch (e) { out.checked = !out.checked; tell(e.message); } };
   if (got.talk) {
     let sure = false; const wipe = button("Son söhbəti unut", async (b) => {
       if (!sure) { sure = true; b.disabled = false; b.textContent = "Geri qayıtmır, silinsin?"; return; }
@@ -49,8 +51,9 @@ const draw = (got) => {
   }
   const top = el("header"), shut = el("button", "", "✕"); shut.type = "button"; shut.setAttribute("aria-label", "Bağla"); shut.onclick = () => close(); top.append(el("b", "title", "Yaddaş"), shut);
   box.replaceChildren(top, got.notes.length ? list : el("p", "", "Hələ qeyd yoxdur. IDENTITY söhbətdə vacib olanı özü yazır, «yadda saxla» da deyə bilərsiniz."), own,
-    el("p", "", "Agent işini bitirəndə, xidmətdə problem olanda, tarix yaxınlaşanda və uzun fasilədən sonra ilk sözü o deyir."), brain,
-    el("p", "", got.learns ? "Söhbət kompüterdən çıxmır. Cavabın altındakı «Öyrət» ilə ona necə danışmağı göstərin." : "Yazdığınız Claude-a gedir və onun limitindən işləyir."), ...(got.lessons.length ? [school] : []), foot, status);
+    el("p", "", "Agent işini bitirəndə, xidmətdə problem olanda, tarix yaxınlaşanda və uzun fasilədən sonra ilk sözü o deyir."), net,
+    el("p", "", "Sual tələb edəndə axtarış sözləri DuckDuckGo-ya, açılan səhifənin saytına isə sorğu gedir. Oxuduğu səhifələr cavabın altında görünür."), brain,
+    el("p", "", got.learns ? "Modelin özü bu kompüterdədir, söhbət heç yerə göndərilmir (internet axtarışının sözlərindən başqa). Cavabın altındakı «Öyrət» ilə ona necə danışmağı göstərin." : "Yazdığınız Claude-a gedir və onun limitindən işləyir."), ...(got.lessons.length ? [school] : []), foot, status);
   tell("");
 };
 const close = () => { if (box.hidden) return; box.hidden = true; key.setAttribute("aria-expanded", "false"); if (back?.isConnected) back.focus(); };

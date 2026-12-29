@@ -8,7 +8,7 @@ const api = async (path, body) => {
   const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const got = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(got.message || "Server cavab vermədi. AETHER-i yenidən açın."), { code: got.code || got.error }); return got;
 };
-const LOOKS = { day: "günün işlərinə baxır", find: "fayllarda axtarır", list: "qovluğa baxır", read: "oxuyur", grep: "mətnlərdə axtarır", journal: "jurnala baxır", changes: "dəyişikliklərə baxır", nexus: "xidmətlərə baxır", agents: "agentlərə baxır" };
+const LOOKS = { day: "günün işlərinə baxır", find: "fayllarda axtarır", list: "qovluğa baxır", read: "oxuyur", grep: "mətnlərdə axtarır", journal: "jurnala baxır", changes: "dəyişikliklərə baxır", nexus: "xidmətlərə baxır", agents: "agentlərə baxır", search: "internetdə axtarır", page: "səhifəni oxuyur" };
 const MODES = { read: "yalnız oxuyur", work: "qovluqda işləyir", write: "nüsxədə yazır" };
 
 const box = el("section"); box.id = "talk"; box.hidden = true; box.setAttribute("aria-label", "Söhbət");
@@ -31,15 +31,16 @@ new ResizeObserver(() => {
 }).observe(U.bar);
 
 /* ---------- the face ---------- */
-let calm = 0;
+let calm = 0, waits = null;
 const face = () => {
   clearTimeout(calm);
   const speaking = V.speaking || busy && !!bubble;
   U.feel(speaking ? "speaking" : busy || V.hearing ? "thinking" : V.listening || document.activeElement === U.input ? "listening" : "idle");
   const near = busy || V.speaking || V.listening || V.hearing;
+  if (V.loading && V.speaking && !waits) waits = line("step", "səs yüklənir, cavabı bir azdan oxuyacaq"); else if (waits && (!V.loading || !V.speaking)) { waits.remove(); waits = null; }
   if (near) H?.face(true); else calm = setTimeout(() => H?.face(false), 3500);
   mic.setAttribute("aria-pressed", V.listening); loud.setAttribute("aria-pressed", V.on);
-  U.input.placeholder = V.listening ? (V.hearing ? (performance.now() - loading < 45000 ? "Səs tanıma yüklənir, bu yarım dəqiqəyə qədər çəkə bilər…" : "Dediyinizi yazıram…") : V.speaking || busy ? "" : "Danışın, dinləyirəm…") : "Yazın: sual, tapşırıq, nə istəyirsiniz";
+  U.input.placeholder = V.listening ? (V.hearing ? (performance.now() - loading < 45000 ? "Səs tanıma yüklənir, bu yarım dəqiqəyə qədər çəkə bilər…" : "Dediyinizi yazıram…") : V.speaking || busy ? "" : "Danışın, dinləyirəm…") : V.loading && V.on ? "Səs yüklənir, bu vaxt yaza bilərsiniz…" : "Yazın: sual, tapşırıq, nə istəyirsiniz";
 };
 U.input.addEventListener("focus", () => { api("chat?after=" + after).catch(() => {}); warm(); if (V.on) V.ready(); });
 let warmed = 0;
@@ -70,6 +71,11 @@ const brief = (e) => {
   for (const r of e.rows) { const b = el("button", r.warn ? "warn" : ""); b.type = "button"; b.title = r.about || "Aç"; b.append(el("span", "", r.when), el("span", "", r.text)); b.onclick = () => act(r.path ? { do: "open", path: r.path } : { do: "show", what: r.show }); c.append(b); }
   if (e.more) c.append(el("small", "", `və daha ${e.more}`)); if (!e.rows.length) c.append(el("small", "", "Tarixi yaxın olan iş yoxdur.")); log.append(c);
   log.scrollTop += (c.previousElementSibling || c).getBoundingClientRect().top - log.getBoundingClientRect().top; // its own words stay in sight above the rows
+};
+// The pages an answer rests on; they open in the person's own browser.
+const sources = (e) => {
+  const p = el("p", "sources", "Mənbə: "), near = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  e.rows.filter((r) => /^https?:\/\//.test(r.url)).forEach((r) => { const a = el("a", "", r.site); a.href = r.url; a.title = r.title; a.target = "_blank"; a.rel = "noreferrer noopener"; p.append(a, " "); }); log.append(p); if (near) log.scrollTop = 1e9;
 };
 // What it remembered, with a way back at once.
 const kept = (e) => {
@@ -110,6 +116,7 @@ const event = (e, live) => {
   else if (e.type === "news") { line("note", e.text); if (live && document.hidden) missed = true; if (live && !document.hidden) { open(true); if (V.on || V.listening) { V.speak(e.text); V.flush(); } } }
   else if (e.type === "own") { over(); line("said own", e.text); if (live) aside(e); }
   else if (e.type === "brief") { over(); brief(e); }
+  else if (e.type === "sources") { sources(e); }
   else if (e.type === "memory") { over(); kept(e); }
   else if (e.type === "wiped") { log.replaceChildren(); over(); past.hidden = true; open(false); }
   else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message); V.flush(); } }

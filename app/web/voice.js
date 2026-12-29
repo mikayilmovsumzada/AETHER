@@ -14,7 +14,7 @@ const V = window.aetherVoice = {
   get metal() { return saved.metal !== false; }, set metal(v) { saved.metal = !!v; save(); },
   get told() { return !!saved.told; }, set told(v) { saved.told = v; save(); },
   feels: [], // the voices whose sentences with a feeling ElevenLabs says (app/feeling.py)
-  listening: false, hearing: false, speaking: false, level: 0,
+  loading: false, listening: false, hearing: false, speaking: false, level: 0,
   get taking() { return !!take; }, // the person is saying something right now
   change() {}, heard() {}, problem() {}, unfelt() {}, held: () => false, // the chat puts its own here
 };
@@ -52,7 +52,9 @@ const near = {
   ask(body, signal, where = "mouth") { return fetch("/api/" + where, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); },
   // `Etherion` means its newest version, `Etherion 1.0` that one.
   get name() { return EDGE.includes(saved.name) ? "" : near.names.find((n) => n === saved.name) || near.names.find((n) => n.split(" ")[0] === saved.name.split(" ")[0]) || near.names[0] || ""; },
-  async look(wake) { try { const r = await near.ask({ wake }); near.names = r.ok ? (await r.json()).voices : []; } catch { near.names = []; } return !!near.name; },
+  async look(wake) { try { const r = await near.ask({ wake }), d = r.ok ? await r.json() : { voices: [] }; near.names = d.voices; near.loads(!!d.loading); } catch { near.names = []; } return !!near.name; },
+  // The model needs about half a minute after AETHER is opened: the page says so, or the silence looks like a fault.
+  loads(on) { if (V.loading !== on) { V.loading = on; V.change(); } clearTimeout(near.wait); if (on) near.wait = setTimeout(() => near.look(), 1000); },
   speak(u, text, mood = "") {
     const job = { u, text, mood, name: near.name, metal: V.metal, stop: new AbortController() }; near.live.add(job);
     const sound = near.made.then(async () => {
@@ -114,7 +116,13 @@ const sound = (word) => {
   }
   return word.includes("-") ? word.split("-").map((w) => known(w) || w).join("-") : word;
 };
-V.sound = (text) => text.replace(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu, sound);
+// The voice of this computer says a hyphen aloud («tire»): a suffix is joined to its word, other parts are said apart.
+// Beside a digit it stays, app/numerals.py needs it there (14:30-da, 10-15).
+const unhyphen = (text) => text
+  .replace(/(?<=\p{L})-(\p{Ll}+)(?![\p{L}\p{N}-])/gu, (all, end) => ENDING.test(end) ? end : all)
+  .replace(/(?<=\p{L})-(?=\p{L})/gu, " ")
+  .replace(/(?<=[^\s\d])\s+[-–—]\s+(?=[^\s\d])/gu, ", ").replace(/(?<=\p{L})[–—](?=\p{L})/gu, ", ");
+V.sound = (text) => unhyphen(text.replace(/[\u2010\u2011]/g, "-").replace(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu, sound));
 let buffer = "", mood = "", waiting = [];
 const feels = () => V.feels.includes(near.name.split(" ")[0]);
 const utter = (text, mood = "") => {

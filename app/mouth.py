@@ -18,6 +18,7 @@ HOME = Path.home() / ".aether" / "voice"
 LONGEST = 1000  # characters said at once, the page sends sentence by sentence
 MOST = 64 << 20  # bytes of one sound
 AGAIN = 600  # seconds until a model that did not load is tried again
+LOAD = 180  # seconds for the first answer: at the start of AETHER three models load at once
 FAMILY = ("Etherion", "Etherial")
 
 
@@ -29,7 +30,7 @@ class Mouth(ear.Ear):
     """The same kind of helper process as the ear: opened when needed, closed after a quiet while."""
 
     def __init__(self, home=HOME, command=None):
-        self.home, self.failed = Path(home), -AGAIN
+        self.home, self.failed, self.warm = Path(home), -AGAIN, None  # warm: the process that has loaded its model
         super().__init__(command=command or [str(self.home / "env" / "Scripts" / "python.exe"), "-B", str(Path(__file__).with_name("mouth_worker.py")), str(self.home)])
         self.whole = command is not None  # a pretend one needs no model
 
@@ -45,10 +46,22 @@ class Mouth(ear.Ear):
 
     def wake(self):
         voices = self.names()
-        return {"voices": voices, **(super().wake() if voices else {"cold": False})}
+        cold = super().wake()["cold"] if voices else False
+        if cold:  # an empty order is answered as soon as the model is there
+            threading.Thread(target=self.load, daemon=True).start()
+        return {"voices": voices, "cold": cold, "loading": self.loading()}
+
+    def load(self):
+        try:
+            self.order({})
+        except Refused:
+            pass
+
+    def loading(self):
+        return self.process is not None and self.process.poll() is None and self.process is not self.warm
 
     def look(self):
-        return {"voices": self.names()}
+        return {"voices": self.names(), "loading": self.loading()}
 
     def say(self, body):
         """One sentence as a WAV file."""
@@ -68,13 +81,14 @@ class Mouth(ear.Ear):
         with self.lock:
             self.open()
             process = self.process
-            watch = threading.Timer(ear.WAIT, process.kill)
+            watch = threading.Timer(LOAD if process is not self.warm else ear.WAIT, process.kill)
             watch.daemon = True
             watch.start()
             try:
                 process.stdin.write(line)
                 process.stdin.flush()
                 got = json.loads(process.stdout.readline())
+                self.warm = process
                 size = got.get("size", 0)
                 sound = process.stdout.read(size) if 0 < size <= MOST else b""
                 if "error" not in got and (not size or len(sound) != size):

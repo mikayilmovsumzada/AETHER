@@ -121,6 +121,7 @@ JSON = ceyson
 json = ceyson
 
 # öz layihələrimiz
+aether = aeter
 nexus = neksus
 nexusweb = neksus veb
 cortex = korteks

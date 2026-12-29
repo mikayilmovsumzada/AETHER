@@ -91,6 +91,11 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(self.text(got), "Açıram, e-poçt a@b.c.\nHazırdır.")
         self.assertIn({"do": "open", "path": "docs/plan.md", "dir": False}, [{k: e[k] for k in ("do", "path", "dir")} for e in got if e["type"] == "do"])
 
+    def test_a_question_about_itself_comes_with_a_way_to_begin(self):
+        for text, there in (("sen nesen ve seni kim qurub?", True), ("Linux nədir?", False)):
+            self.say(text)
+            self.assertEqual("[üslub]" in self.model.asked[-1], there, text)
+
     def test_a_text_is_found_by_its_words_and_closed_files_are_said_to_be_closed(self):
         tools = self.chat.tools
         Path(server.build.ROOT, "docs", "muqavile.md").write_text("Ödəniş hər ayın 17-də edilir.", encoding="utf-8")
@@ -320,7 +325,7 @@ class ChatTest(unittest.TestCase):
                 self.assertEqual(ask("POST", "/api/mouth", text, origin="http://evil.example")[0], 403)
                 say.assert_not_called()
                 self.assertEqual(ask("POST", "/api/mouth", text), (200, b"RIFF"))
-                self.assertEqual(json.loads(ask("POST", "/api/mouth", "{}")[1]), {"voices": ["Etherion 1.0"]})
+                self.assertEqual(json.loads(ask("POST", "/api/mouth", "{}")[1]), {"voices": ["Etherion 1.0"], "loading": False})
                 say.side_effect = server.agentapi.Refused("no_mouth", "yox")
                 self.assertEqual(ask("POST", "/api/mouth", text)[0], 400)
             self.assertEqual(ask("POST", "/api/chat", text)[0], 200)

@@ -19,7 +19,7 @@ import mouth_worker  # noqa: E402
 PRETEND = ("import sys,json\n"
            "for line in sys.stdin.buffer:\n"
            "    o=json.loads(line); b=json.dumps(o).encode()\n"
-           "    if o['text']=='pis': sys.stdout.buffer.write(b'{\"error\": \"failed\"}\\n')\n"
+           "    if o.get('text','pis')=='pis': sys.stdout.buffer.write(b'{\"error\": \"failed\"}\\n')\n"
            "    elif o['text']=='sus': sys.exit()\n"
            "    else: sys.stdout.buffer.write(json.dumps({'size':len(b)}).encode()+b'\\n'+b)\n"
            "    sys.stdout.buffer.flush()\n")
@@ -72,6 +72,15 @@ class MouthTest(unittest.TestCase):
         self.assertEqual((got["cold"], bool(got["voices"]), saying.is_alive()), (False, True, True))
         saying.join()
 
+    def test_it_tells_when_the_voice_is_loaded(self):
+        self.mouth = self.make("import time\ntime.sleep(1)\n" + PRETEND)
+        self.assertTrue(self.mouth.wake()["loading"])
+        end = time.monotonic() + 8
+        while self.mouth.look()["loading"] and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(self.mouth.wake()["loading"])
+        self.assertTrue(self.say("Salam"))
+
     def test_newest_version_comes_first(self):
         self.assertEqual(self.mouth.names(), ["Etherion 1.10", "Etherion 1.9", "Etherion 1.0", "Etherial 1.0", "Başqa"])
         self.assertEqual(mouth.Mouth(self.home).names(), [])  # voices without the model cannot speak
@@ -96,7 +105,7 @@ class MouthTest(unittest.TestCase):
         self.mouth = self.make("import sys; sys.stdin.buffer.readline(); print('{\"error\": \"missing\"}', flush=True)")
         with self.assertRaises(mouth.Refused):
             self.say("Salam")
-        self.assertEqual(self.mouth.wake(), {"voices": [], "cold": False})
+        self.assertEqual(self.mouth.wake(), {"voices": [], "cold": False, "loading": False})
         self.mouth.failed = time.monotonic() - mouth.AGAIN
         self.assertTrue(self.mouth.names())
 

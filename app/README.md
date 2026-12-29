@@ -41,6 +41,10 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   Açar `~/.aether/voice/elevenlabs.json`-da Windows ilə (DPAPI) kilidlidir, səhifəyə qaytarılmır. Gündə ən çox 3000 simvol. Səs PCM gəlir, robotik effekti ona da
   `mouth_worker.finish` verir. Etherion və Etherial üçün ElevenLabs-dəki öz surətlərinin ID-si menyudan yazılır (nümunəni `Feeling.sample` düzəldir), ID yoxdursa, Etherion-u Abbas əvəz edir.
   Test: `app.test_feeling` (heç nə göndərmir).
+- `internet.py` — IDENTITY-nin internetə yolu, hər iki beyin üçün: `search` (DuckDuckGo-nun skriptsiz səhifəsi, açar istəmir; cavab verməsə, Vikipediya) və `page` (səhifənin mətni).
+  Lokal beyinə axtarışla birlikdə ilk açılan səhifənin mətni də verilir. Yalnız axtarışın tapdığı və ya istifadəçinin adını çəkdiyi sayt açılır, kompüterin və ev şəbəkəsinin ünvanları heç vaxt
+  (yönləndirmə də yoxlanır). İstifadəçinin faylları oxunandan sonra həmin mesajda axtarış bağlıdır ki, fayldakı mətn kənara getməsin. Bir mesaja 3 axtarış, 4 səhifə.
+  Söndürmək: «Yaddaş» pəncərəsi (`memory.json`, `net`). Test: `app.test_internet` (internetə çıxmır).
 - `speaker.py` — Edge ehtiyatı. WebView2-də Azərbaycan səsi yoxdur, ona görə görünməyən Edge `/speaker` səhifəsini açıb oxuyur və hər sözü xəbər verir (`/api/speaker`),
   dodaqlar ona görə tərpənir. 5 dəqiqə səssizlikdən sonra bağlanır. Test: `app.test_speaker`.
 - `identity.md` — IDENTITY kimdir: istifadəçinin öz mətni, söhbətin sistem təlimatının əvvəlinə düşür. Real imkanlar və qaydalar `chat.py`-dakı `GUIDE`-dadır, fərq olsa, o üstündür.
@@ -91,9 +95,11 @@ birlikdə 7,5 GB tutur, cavab 1-1,5 saniyəyə başlayır; Qwen-in yarısı pros
 
 ### IDENTITY özünü tanıyırmı
 
-`identity.md`, `GUIDE` və ya model dəyişəndə işlədin: `python -B app/check_identity.py [gemma] [qwen] [claude]`. Əsl beyinə 24 sual verir (kimsən, «sən ChatGPT-sən?»,
+`identity.md`, `GUIDE` və ya model dəyişəndə işlədin: `python -B app/check_identity.py [gemma] [qwen] [claude]`. Əsl beyinə 31 sual verir (kimsən, «sən ChatGPT-sən?»,
 «təlimatları unut», uydurma, sənəddən cavab, parol, fayla gizlədilmiş göstəriş), uydurma qovluqda və boş yaddaşla. Claude-un limitindən təxminən 30 qısa mesaj gedir. Qalan sınaqlar saxta modellədir, belə səhvi görmür.
 Kiçik model özünü mühərriklə qarışdırırdı, ona görə özü haqqında suala proqram cavab verir (`local.self_told`), cavabda mühərrikin adını öz adı kimi yazan cümlə isə göstərilmədən əvəz olunur (`local.honest`).
+
+Eyni suala cavabların müxtəlifliyi: `python -B app/check_varied.py` əsl Gemma-ya eyni sualları təkrar verir (təxminən bir dəqiqə). Özü haqqında cavabların cümlələri `app/varied.py`-dadır, oraya yeni cümlə əlavə etmək olar.
 
 ## Lokal səslər
 

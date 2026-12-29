@@ -35,7 +35,9 @@ AETHER YENİLƏNƏNDƏ
 SÖHBƏT (başın altındakı sətir)
   İstədiyiniz kimi yazın: sual, söhbət, «dünənki linux karuselini göstər», «saytlarım işləyir?», «karusel agentinə de, …».
   Agentə tapşırıq əvvəlcə kart kimi çıxır. «Göndər» basın və ya «hə» yazın, onda gedir.
-  Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Beyin Gemma olanda söhbət kompüterdən çıxmır.
+  Fayl silmir və dəyişmir. Açar, parol və .env fayllarını oxumur. Beyin Gemma olanda söhbət kompüterdən çıxmır (axtarış sözlərindən başqa).
+  İnternet: «dollar neçəyədir», «internetdə bax: ...», «apa.az saytında son xəbərlərə bax», «https://... səhifəsində nə yazılıb».
+      Mənbənin linki cavabın altında olur. Hesaba girmir, yazmır, yükləmir. Söndürmək: «Yaddaş» pəncərəsi, «İnternetdə axtara bilsin».
   Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
 
 BEYİN (IDENTITY hansı modellə düşünür)
