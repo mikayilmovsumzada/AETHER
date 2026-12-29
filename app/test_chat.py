@@ -91,6 +91,58 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(self.text(got), "Açıram, e-poçt a@b.c.\nHazırdır.")
         self.assertIn({"do": "open", "path": "docs/plan.md", "dir": False}, [{k: e[k] for k in ("do", "path", "dir")} for e in got if e["type"] == "do"])
 
+    def test_a_text_is_found_by_its_words_and_closed_files_are_said_to_be_closed(self):
+        tools = self.chat.tools
+        Path(server.build.ROOT, "docs", "muqavile.md").write_text("Ödəniş hər ayın 17-də edilir.", encoding="utf-8")
+        self.assertIn("17-də", tools.grep({"what": "müqaviləmizə görə ödənişlər"}))
+        self.assertIn("tapılmadı.", tools.grep({"what": "geyim qaydası"}))
+        Path(server.build.ROOT, "docs", "tetil.md").write_text("# Tətil qaydası\n\nİldə 24 gün.", encoding="utf-8")
+        self.assertIn("İldə 24 gün", tools.grep({"what": "tətil qaydası"}))
+        for got in (tools.find({"what": ".env"}), tools.read({"path": ".env"})):
+            self.assertEqual(got, chat.SHUT)
+
+    def test_an_answer_ends_before_the_next_message_is_taken(self):
+        tell, late = self.chat.tell, []
+
+        def slow(kind, turn=None, **fields):
+            if kind == "end" and not late:
+                late.append(1)
+                time.sleep(0.2)  # the next message tries to get in here
+            return tell(kind, turn, **fields)
+
+        def push(text):
+            for _ in range(500):
+                try:
+                    return self.chat.say({"text": text})
+                except server.agentapi.Refused:
+                    time.sleep(0.005)
+            self.fail("still busy")
+
+        def order():
+            return [e["type"] for e in self.chat.since(0)["events"] if e["type"] in ("me", "end")]
+
+        with mock.patch.object(self.chat, "tell", slow):
+            push("bir")
+            push("iki")
+            for _ in range(500):
+                if order().count("end") == 2:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(order(), ["me", "end", "me", "end"])
+            late.clear()
+            self.model.gate = threading.Event()  # now the answer is stopped by the person
+            push("üç")
+            stopping = threading.Thread(target=self.chat.stop)
+            stopping.start()
+            push("dörd")
+            stopping.join()
+            self.model.gate.set()
+            for _ in range(500):
+                if order().count("end") == 4:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(order()[4:], ["me", "end", "me", "end"])
+
     def test_a_look_goes_back_to_the_model_and_guesses_written_after_it_are_dropped(self):
         got = self.say("planı tap", 'Baxıram.\n@@ {"do":"find","what":"plan"}\n[nəticə] uydurma\n@@ {"do":"open","path":"docs"}', "Tapdım.")
         self.assertEqual(self.text(got), "Baxıram.\nTapdım.")

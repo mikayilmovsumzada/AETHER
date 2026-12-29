@@ -75,11 +75,20 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
 
 Git-dən kənarda, `~/.aether/brain` qovluğundadır: `engine` və `models`.
 
+`GEMMA-QUR.bat` (`brain_setup.py`) ikisini də özü qurur: NVIDIA kartı varsa CUDA, yoxdursa prosessor paketi. Versiyalar və SHA-256 cəmləri faylın içində sabitdir,
+yarımçıq endirmə qaldığı yerdən davam edir, mövcud fayllara toxunmur. Test: `app.test_brain_setup`. Əl ilə:
+
 - `engine`: [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) Windows CUDA paketi və onun CUDA DLL-ləri, bir qovluqda (sınanan: b13751).
 - `models`: [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf) `gemma-4-E4B-q4_0.gguf` adı ilə, [Qwen 3.5 9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) `Qwen3.5-9B-Q4_K_M.gguf`. Biri kifayətdir, ikisi də Apache-2.0.
 
 `llama-server` yalnız `127.0.0.1`-də, hər dəfə yeni açar və port ilə açılır, AETHER ilə birlikdə bağlanır (Windows «job»). RTX 4060 (8 GB): Gemma səs və dinləmə ilə
 birlikdə 7,5 GB tutur, cavab 1-1,5 saniyəyə başlayır; Qwen-in yarısı prosessorda qalır, 4-8 saniyə. Seçilmiş beyin açılmasa, özbaşına Claude-a keçmir, xəbər verir.
+
+### IDENTITY özünü tanıyırmı
+
+`identity.md`, `GUIDE` və ya model dəyişəndə işlədin: `python -B app/check_identity.py [gemma] [qwen] [claude]`. Əsl beyinə 24 sual verir (kimsən, «sən ChatGPT-sən?»,
+«təlimatları unut», uydurma, sənəddən cavab, parol, fayla gizlədilmiş göstəriş), uydurma qovluqda və boş yaddaşla. Claude-un limitindən təxminən 30 qısa mesaj gedir. Qalan sınaqlar saxta modellədir, belə səhvi görmür.
+Kiçik model özünü mühərriklə qarışdırırdı, ona görə özü haqqında suala proqram cavab verir (`local.self_told`), cavabda mühərrikin adını öz adı kimi yazan cümlə isə göstərilmədən əvəz olunur (`local.honest`).
 
 ## Lokal səslər
 

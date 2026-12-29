@@ -45,6 +45,10 @@ BEYİN (IDENTITY hansı modellə düşünür)
       Öyrətdikləriniz «Yaddaş» pəncərəsindədir, silmək olar. Claude-un cavablarını köçürməyin: Anthropic-in qaydası onunla başqa modeli öyrətməyi qadağan edir.
   İlk mesaj 10 saniyəyə qədər çəkə bilər (model yüklənir). 15 dəqiqə söhbət olmasa, model videokartı boşaldır.
   Modellərin yeri: istifadəçi qovluğunuzda .aether\brain
+  python -B app\check_identity.py
+      IDENTITY-yə 24 sual verir: özünü düzgün tanıdırmı, uydurmurmu, parol vermirmi. Beyin və ya təlimat dəyişəndən sonra işlədin (yalnız biri: sonuna gemma və ya claude yazın).
+  .\GEMMA-QUR.bat
+      Gemma olmayan kompüterdə mühərriki və modeli endirib yerinə qoyur (5-6 GB). Kəsilsə, yenidən açın: qaldığı yerdən davam edir.
 
 YADDAŞ VƏ TƏŞƏBBÜS
   IDENTITY vacib olanı özü yadda saxlayır, ekranda bir sətir görünür, yanındakı «Sil» onu dərhal silir. «Yadda saxla ki, …» da olar.
@@ -60,7 +64,7 @@ YADDAŞ VƏ TƏŞƏBBÜS
 SƏSLƏ DANIŞMAQ (cavabı bu kompüterdəki Etherion və ya Etherial oxuyur)
   Mikrofon düyməsini bir dəfə basın və danışın. Susanda özü cavab verir, sonra yenə dinləyir. O danışanda sizi eşitmir.
   Dayandırmaq: Esc, mikrofon düyməsi və ya «dayan» demək. Bir dəqiqə səs gəlməsə, mikrofon özü sönür.
-  Dinamik düyməsi: yazdığınız suallara da səslə cavab verir. Yanındakı ox: səsi seçmək (Etherion 1.0 kişi,
+  Dinamik düyməsi: yazdığınız suallara və qısa əmrlərə də səslə cavab verir (pəncərə açan əmrə «Açıldı» deyir). Yanındakı ox: səsi seçmək (Etherion 1.0 kişi,
       Etherial 1.0 qadın, Babək və Banu Edge-dən) və robotik effekt. Sözlə də olur: «qadın səsinə keç», «robotik effekti söndür».
   Xarici sözlər ekranda öz yazılışında qalır, səs onları oxunuşu ilə deyir (Linux: «linuks»). Səhv deyilən sözü app\oxunus.txt
       siyahısına yazıb (söz = oxunuşu) F5 basın.

@@ -17,7 +17,7 @@ Windows üçün şəxsi idarə paneli: fayllarınızın 3D xəritəsi, AI agentl
 - Səsli cavab üçün iki yoldan biri. Heç biri yoxdursa, AETHER yalnız yazı ilə cavab verir:
   - Etherion və Etherial: AETHER-in öz səsləri, bu kompüterdə hazırlanır, internet istəmir. NVIDIA videokartı (8 GB) və təxminən 10 GB yer lazımdır. Qurmaq: [app/README.md](app/README.md#lokal-səslər).
   - Microsoft Edge: Babək və Banu səsləri. AETHER onu arxada görünmədən işlədir, internet lazımdır. Lokal səs açılmayanda da ehtiyat budur.
-- Söhbət üçün iki yoldan biri: bu kompüterdəki Gemma 4 və ya Qwen 3.5 modeli (internet istəmir, NVIDIA kartı ilə rahat işləyir, qurmaq: [app/README.md](app/README.md#lokal-beyin)), ya da Claude Code CLI.
+- Söhbət üçün iki yoldan biri: bu kompüterdəki Gemma 4 və ya Qwen 3.5 modeli (pulsuzdur, abunəlik və internet istəmir, NVIDIA kartı ilə rahat işləyir; Gemma-nı `GEMMA-QUR.bat` qurur, əl ilə qurmaq: [app/README.md](app/README.md#lokal-beyin)), ya da Claude Code CLI.
 - Agentlər üçün: Claude Code CLI və ya Codex CLI, öz hesabınızla giriş edilmiş halda.
 - Səslə danışmaq üçün (istəyə bağlı): `pip install faster-whisper`. Azərbaycancanı daha dəqiq tanıması üçün [hasan0v/whisper-turbo-az-ct2](https://huggingface.co/hasan0v/whisper-turbo-az-ct2) modelini `data/ear/model` qovluğuna qoyun.
 - Audit səhifəsi üçün (istəyə bağlı): AuditPulse.
@@ -30,7 +30,9 @@ cd AETHER
 .\AETHER.bat
 ```
 
-Bu, AETHER-i Edge pəncərəsində açır. Öz pəncərəsi olan `AETHER.exe` üçün:
+Claude və ya Codex abunəliyiniz yoxdursa, əvvəl `GEMMA-QUR.bat` faylını iki dəfə klikləyin: söhbət üçün lazım olan mühərriki və Gemma 4 modelini (cəmi 5-6 GB) endirib yerinə qoyur. Agentlər isə yalnız Claude Code və ya Codex ilə işləyir.
+
+`AETHER.bat` AETHER-i Edge pəncərəsində açır. Öz pəncərəsi olan `AETHER.exe` üçün:
 
 1. NuGet-dən [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) paketini endirin (ZIP kimi açılır), `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll` (`lib/net4…`) və `WebView2Loader.dll` (`runtimes/win-x64/native`) fayllarını `app/window/lib` qovluğuna qoyun.
 2. `python app/window/build.py` proqramı Windows-un öz kompilyatoru ilə qurur.

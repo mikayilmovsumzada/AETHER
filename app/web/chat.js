@@ -20,7 +20,7 @@ pick.innerHTML = icon('<path d="M8 14.5l4-4 4 4"/>'); past.innerHTML = icon('<pa
 for (const [b, id, name] of [[past, "t-past", "Söhbəti göstər"], [loud, "t-loud", "Cavabları səslə oxu"], [pick, "t-pick", "Səsi seç"], [mic, "t-mic", "Səslə danış"]]) { b.type = "button"; b.id = id; b.title = name; b.setAttribute("aria-label", name); U.bar.querySelector("label").after(b); }
 const row = el("div", "line"); U.bar.append(row); row.append(U.bar.querySelector("label"), past, loud, pick, mic);
 
-let loading = -1e9, after = 0, busy = false, mine = false, aloud = false, bubble = null, cards = new Map(), timer = 0, touched = 0, first = true, failed = 0;
+let loading = -1e9, after = 0, busy = false, mine = false, begun = false, aloud = false, bubble = null, cards = new Map(), timer = 0, touched = 0, first = true, failed = 0;
 const open = (on) => { box.hidden = !on; document.body.classList.toggle("talk", on); past.setAttribute("aria-pressed", on); if (on) { U.say(""); log.scrollTop = 1e9; } };
 const line = (cls, text) => { const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60, e = el("p", cls, text); log.append(e); while (log.childElementCount > 120) log.firstChild.remove(); if (near || cls === "me") log.scrollTop = 1e9; return e; };
 const note = (text) => { open(true); line("note", text); };
@@ -99,7 +99,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && mi
 // The model leaves empty lines where its orders were.
 const over = () => { if (bubble) bubble.textContent = bubble.textContent.trimEnd(); bubble = null; };
 const event = (e, live) => {
-  const here = live && mine; // what another window asked for is only written here
+  if (e.type === "me") begun = true;
+  const here = live && mine && begun; // what another window asked for is only written here, and so is the rest of the answer before this one
   if (e.type === "me") { over(); wish = e.text; lesson?.remove(); line("me", e.text); }
   else if (e.type === "text") { if (!bubble) bubble = line("said", ""); const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60; bubble.textContent += e.text; if (near) log.scrollTop = 1e9; if (here) { if (aloud) V.speak(e.say ?? e.text); else H?.more(e.text); } }
   else if (e.type === "look") { over(); line("step", LOOKS[e.what] + (e.about ? `: ${e.about}` : "")); if (here && aloud) V.flush(); }
@@ -112,7 +113,7 @@ const event = (e, live) => {
   else if (e.type === "memory") { over(); kept(e); }
   else if (e.type === "wiped") { log.replaceChildren(); over(); past.hidden = true; open(false); }
   else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message); V.flush(); } }
-  else if (e.type === "end") { if (here && aloud) V.flush(); const p = bubble || [...log.querySelectorAll(".said:not(.own)")].pop(); over(); if (live && learns && wish && !e.stopped && p) teach(p, wish); if (live) mine = false; }
+  else if (e.type === "end") { if (here && aloud) V.flush(); const p = bubble || [...log.querySelectorAll(".said:not(.own)")].pop(); over(); if (live && learns && wish && !e.stopped && p) teach(p, wish); if (here) mine = false; }
 };
 
 /* ---------- asking the server ---------- */
@@ -145,7 +146,7 @@ const screen = () => {
 };
 // A message for the model. Returns false when it could not be given.
 const send = async (text, spoken = false) => {
-  open(true); V.hush(); aloud = spoken || V.on; mine = true; busy = giving = true; sent++; bubble = null; face();
+  open(true); V.hush(); aloud = spoken || V.on; mine = true; begun = false; busy = giving = true; sent++; bubble = null; face();
   if (aloud && !(await V.ready())) { aloud = false; edge(); }
   try { await api("chat", { text, screen: screen(), spoken }); sent++; busy = true; touched = performance.now(); soon(60); return true; }
   catch (e) { mine = false; busy = false; line("bad", e.message); face(); soon(200); return false; }
@@ -206,7 +207,14 @@ setInterval(() => { if (V.listening) mic.style.setProperty("--level", V.level.to
 const stop = () => { V.hush(); if (busy) { mine = false; api("hush", {}).then(() => soon(0)).catch(() => {}); } face(); };
 // Says whether there was anything to silence.
 const quiet = () => { if (busy || V.speaking) stop(); else if (V.listening) V.listen(false); else return false; return true; };
-window.aetherChat = { send, stop, quiet, get busy() { return busy; }, reply(text) { if (text && (V.on || V.listening)) { V.speak(text); V.flush(); } } };
+// What a direct command says. An answer that is still being given is not interrupted by it.
+let replies = 0;
+const reply = async (text) => {
+  if (!text || busy || !(V.on || V.listening)) return;
+  const n = ++replies; V.hush();
+  if (await V.ready() && n === replies && !busy) { V.speak(text); V.flush(); }
+};
+window.aetherChat = { send, stop, quiet, get busy() { return busy; }, reply };
 past.onclick = () => open(box.hidden); shut.onclick = () => open(false);
 // Escape: first silence, then the microphone (control.js asks `quiet`), then the log; only then the map's own step back.
 addEventListener("keydown", (e) => {

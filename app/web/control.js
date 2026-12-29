@@ -81,7 +81,7 @@ const submit = async (text, spoken = false) => {
     return;
   }
   feel("thinking");
-  const said = run(cmd); answer(said); if (spoken) chat?.reply(said);
+  const said = run(cmd); answer(said); chat?.reply(said || (cmd.do === "home" ? "" : "Açıldı.")); // typed or spoken; what only opens something says just that
   input.value = "";
   back = setTimeout(() => feel(document.activeElement === input ? "listening" : "idle"), 900);
 };
