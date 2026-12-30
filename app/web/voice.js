@@ -63,9 +63,9 @@ const near = {
       if (near.ctx.state !== "running") throw new Error("still"); // the page may not sound before the first click
       if (job.mood) { // when it cannot, the voice of this computer says the same words
         try {
-          const r = await near.ask({ text: job.text, mood: job.mood, name: job.name, metal: job.metal }, job.stop.signal, "feeling"); if (!r.ok) throw new Error((await r.json()).message);
+          const r = await near.ask({ text: job.text, mood: job.mood, name: job.name, metal: job.metal }, job.stop.signal, "feeling"); if (!r.ok) { const d = await r.json(); throw Object.assign(new Error(d.message), { code: d.code || d.error }); }
           return await near.ctx.decodeAudioData(await r.arrayBuffer());
-        } catch (e) { if (!near.live.has(job)) return null; V.unfelt(e.name === "Error" ? e.message : "Emosiyalı səs açılmadı."); }
+        } catch (e) { if (!near.live.has(job)) return null; V.unfelt(e.name === "Error" ? e.message : "Emosiyalı səs açılmadı.", e.code); }
       }
       const r = await near.ask({ text: job.text, name: job.name, metal: job.metal }, job.stop.signal); if (!r.ok) throw new Error((await r.json()).code);
       return near.ctx.decodeAudioData(await r.arrayBuffer());

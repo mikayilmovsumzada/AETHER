@@ -74,6 +74,9 @@ SƏSLƏ DANIŞMAQ (cavabı bu kompüterdəki Etherion və ya Etherial oxuyur)
       ElevenLabs-ə gedir və kredit xərcləyir, qalanını Etherion və ya Etherial oxuyur. Menyudan söndürmək və açarı silmək olar.
       Emosiyanı Etherion-un öz səsi ilə eşitmək üçün: menyuda «Nümunə hazırla», ElevenLabs-də Voices, Instant Voice Clone,
       həmin faylı yükləyin, yaranan səsin ID-sini menyuya yazın. Bunsuz Abbas səsi oxuyur.
+  Hazır ifadələr: səs menyusunda «Hazır ifadələri yarat» 101 qısa cümləni (təbrik, təsəlli, zarafat, qorxu, qəzəb və s.) bir dəfə ElevenLabs-də
+      yaradıb bu kompüterdə saxlayır (təxminən 5500 kredit). İnternet olmayanda Gemma cavaba onlardan uyğun biri ilə başlayır,
+      davamını adi səs deyir. «Qorxu ilə nəsə de», «bir zarafat de» də internetsiz işləyir. Öz yazdığınız cümlənin emosiyası üçün internet lazımdır.
   Xarici sözlər ekranda öz yazılışında qalır, səs onları oxunuşu ilə deyir (Linux: «linuks»). Səhv deyilən sözü app\oxunus.txt
       siyahısına yazıb (söz = oxunuşu) F5 basın.
   IDENTITY-nin özü haqqında bildikləri: app\identity.md (ingiliscə). Dəyişsəniz, növbəti mesajdan işləyir.

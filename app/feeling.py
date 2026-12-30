@@ -9,6 +9,7 @@ import ctypes
 import io
 import json
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -16,6 +17,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
+import ready
 from agentapi import SECRET, Refused
 
 HOME = Path.home() / ".aether" / "voice"
@@ -24,8 +26,10 @@ RATE = 24000  # the same as the voices of this computer, so that their effect fi
 MODEL, VOICE = "eleven_v4", "IVMbfLv3KqUc4qDj6Yif"  # Abbas, from ElevenLabs' voice library: speaks for Etherion until Etherion has a voice there
 FAMILY = ("Etherion", "Etherial")
 LONGEST = 500  # characters of one passage
+PAUSE = 5  # seconds before a busy ElevenLabs is asked again
 DAY = 3000  # characters in a day: a brain that marks everything must not empty the account
 WAIT, MOST = 40, 16 << 20  # seconds, bytes of one sound
+NEAR = 1.5  # seconds to find out whether ElevenLabs can be reached
 AGAIN = 300  # seconds without asking after the key or the credits were refused
 # What the brain writes and what the voice is told. The names are single words in plain letters.
 MOODS = {
@@ -79,6 +83,22 @@ def post(url, headers, body):
         return r.read(MOST + 1)
 
 
+def reach():
+    """Whether ElevenLabs can be reached now. Looking a name up has no time limit of its own, so it is done aside."""
+    met = threading.Event()
+
+    def knock():
+        try:
+            socket.create_connection(("api.elevenlabs.io", 443), NEAR).close()
+            met.set()
+        except OSError:
+            pass
+    work = threading.Thread(target=knock, daemon=True)
+    work.start()
+    work.join(NEAR)
+    return met.is_set()
+
+
 def wav(raw):
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -90,11 +110,13 @@ def wav(raw):
 
 
 class Feeling:
-    def __init__(self, home=HOME, ask=post, mouth=None):
+    def __init__(self, home=HOME, ask=post, mouth=None, reach=reach):
         self.mouth = mouth  # the voices of this computer: they give the effect and the sample
         self.file, self.ask, self.lock = Path(home) / "elevenlabs.json", ask, threading.Lock()
         self.until, self.why = 0, None  # not asked before then, and the reason
         self.today, self.used = "", 0
+        self.reach, self.ready = reach, ready.Ready(home)
+        self.making, self.trouble = None, ""  # the thread that makes the ready sentences, and why it stopped
 
     def load(self):
         try:
@@ -122,7 +144,16 @@ class Feeling:
         data = self.load()
         key = bool(self.key(data))
         own = [f for f in FAMILY if f in self.own(data)]
-        return {"key": key, "on": key and data.get("on") is True, "own": own, "voices": [f for f in FAMILY if f in own or f == "Etherion"]}
+        kept = {f: len(ready.ALL) - len(self.ready.missing(v)) for f in FAMILY if (v := self.voice(data, f))}
+        return {"key": key, "on": key and data.get("on") is True, "own": own, "voices": [f for f in FAMILY if f in own or f == "Etherion"],
+                "ready": {"kept": kept, "all": len(ready.ALL), "busy": self.busy(), "why": self.trouble}}
+
+    def busy(self):
+        return self.making is not None and self.making.is_alive()
+
+    def voice(self, data, family):
+        """The id at ElevenLabs that speaks for this voice, or nothing."""
+        return self.own(data).get(family) or (VOICE if family == "Etherion" else "")
 
     def own(self, data):
         """The voices the person made at ElevenLabs: {"Etherion": id}."""
@@ -170,9 +201,57 @@ class Feeling:
             raise Refused("not_saved", "Fayl yazılmadı.") from None
         return {"path": str(path), "seconds": round(sum(map(len, parts)) / 2 / RATE)}
 
+    def live(self):
+        """Whether ElevenLabs would say a sentence now."""
+        data = self.load()
+        full = self.today == time.strftime("%Y-%m-%d") and self.used > DAY - 100
+        return data.get("on") is True and bool(self.key(data)) and time.monotonic() >= self.until and not full and self.reach()
+
+    def lead(self, mood, said):
+        """A ready sentence to begin an answer with, when ElevenLabs cannot say one (`said`: the person's words in plain letters)."""
+        got = self.ready.pick(self.voice(self.load(), "Etherion"), mood, said)
+        return got if got and not self.live() else ""
+
+    def prepare(self, family):
+        """Makes the ready sentences that are not kept yet. The person asks for it, so the limit of the day does not count."""
+        data = self.load()
+        key, voice = self.key(data), self.voice(data, family) if family in FAMILY else ""
+        if not key:
+            raise Refused("off", "Əvvəlcə ElevenLabs açarını yazın.")
+        if not voice:
+            raise Refused("no_voice", "Bu səs üçün ElevenLabs səsi qoşulmayıb.")
+        with self.lock:
+            if not self.busy():
+                self.trouble = ""
+                self.making = threading.Thread(target=self.make, args=(key, voice, family), daemon=True)
+                self.making.start()
+        return self.state()
+
+    def make(self, key, voice, family):
+        failed = 0
+        for mood, text in self.ready.missing(voice):
+            for turn in range(3):
+                try:
+                    self.ready.put(voice, mood, text, self.fetch(key, voice, f"{MOODS[mood]} {text}", family))
+                    failed = 0
+                    break
+                except OSError:
+                    self.trouble = "Səs yazılmadı, diskə baxın."
+                    return
+                except Refused as e:
+                    if e.code == "busy" and turn < 2:
+                        time.sleep(PAUSE)
+                        continue
+                    self.trouble, failed = e.message, failed + 1
+                    if e.code in ("bad_key", "credits", "bad_voice", "offline") or failed > 2:
+                        return  # the next ones would fail too; what is made stays
+                    break
+
     def do(self, body):
         if "sample" in body:
             return self.sample(body["sample"])
+        if "ready" in body:
+            return self.prepare(body["ready"])
         return self.change(body) if body else self.state()
 
     def say(self, body):
@@ -187,10 +266,12 @@ class Feeling:
         if SECRET.search(text):
             raise Refused("secret", "Açara oxşayan mətn internetə göndərilmir.")
         data = self.load()
+        voice = self.voice(data, family)
+        if voice and (kept := self.ready.get(voice, mood, text)):  # nothing is sent, the switch and the key are not needed
+            return self.dress(kept, metal)
         key = self.key(data) if data.get("on") is True else ""
         if not key:
             raise Refused("off", "Emosiyalı səs qoşulmayıb.")
-        voice = self.own(data).get(family) or (VOICE if family == "Etherion" else "")
         if not voice:
             raise Refused("no_voice", f"{family} üçün ElevenLabs səsi qoşulmayıb.")
         said = f"{MOODS[mood]} {text}"
@@ -203,6 +284,10 @@ class Feeling:
             if self.used + len(said) > DAY:
                 raise Refused("day", "Emosiyalı səsin bugünkü həddi doldu, qalanını lokal səs deyir.")
             self.used += len(said)
+        return self.dress(self.fetch(key, voice, said, family), metal)
+
+    def fetch(self, key, voice, said, family):
+        """The sound of one passage from ElevenLabs."""
         try:
             made = self.ask(URL, {"xi-api-key": key, "Content-Type": "application/json", "Accept": "*/*"},
                             json.dumps({"inputs": [{"text": said, "voice_id": voice}], "model_id": MODEL, "language_code": "az"}).encode())
@@ -219,6 +304,9 @@ class Feeling:
             raise Refused("offline", "ElevenLabs cavab vermədi, internetə baxın.") from None
         if not made or len(made) > MOST:
             raise Refused("eleven", "ElevenLabs səs göndərmədi.")
+        return made
+
+    def dress(self, made, metal):
         try:
             return self.mouth.finish(made, metal) if self.mouth else wav(made)
         except Refused:

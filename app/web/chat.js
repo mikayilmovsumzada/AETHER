@@ -177,9 +177,21 @@ const HELLO = { Etherion: "Salam, mən Etherion.", Etherial: "Salam, mən Etheri
 const hello = async () => { V.hush(); if (await V.ready()) { V.speak(HELLO[V.name.split(" ")[0]] || "Salam."); V.flush(); } else edge(); };
 // Sentences with a feeling: ElevenLabs says them with the person's own key, which the server locks away and never gives back.
 let felt = {}, why = "";
-const feeling = async (body = {}) => { felt = await api("feeling", body); V.feels = felt.on ? felt.voices : []; why = ""; };
+const feeling = async (body = {}) => { felt = await api("feeling", body); V.feels = felt.voices.filter((f) => felt.on || felt.ready.kept[f]); why = ""; };
 feeling().catch(() => {});
-V.unfelt = (text) => { if (text === why) return; why = text; note(text + " Bu cümləni adi səs oxuyur."); };
+// Without the internet the kept sentences sound, the rest is said plainly: nothing to report.
+V.unfelt = (text, code) => { if (text === why || code === "off" || code === "offline" && Object.values(felt.ready?.kept || {}).some(Boolean)) return; why = text; note(text + " Bu cümləni adi səs oxuyur."); };
+// Sentences made once and kept on this computer (app/ready.py).
+const drawReady = (family) => {
+  const told = el("p"), foot = el("div", "foot"), make = el("button", "", "Hazır ifadələri yarat"); make.type = "button"; foot.append(make);
+  const show = () => {
+    const { kept, all, busy, why } = felt.ready, n = kept[family] || 0; make.hidden = busy || n >= all; make.textContent = n ? "Qalanını yarat" : "Hazır ifadələri yarat";
+    told.textContent = n >= all ? `${all} hazır ifadə bu kompüterdədir, internetsiz də hisslə səslənir.` : busy ? `Hazır ifadələr yaradılır: ${n}/${all}` : (why ? why + " " : "") + (n ? `${n}/${all} hazır ifadə saxlanıb.` : `${all} qısa ifadə bir dəfə yaradılıb bu kompüterdə saxlanır və internetsiz də hisslə səslənir. Bu, təxminən 5500 kredit xərcləyir.`);
+    if (busy) setTimeout(async () => { if (!told.isConnected || menu.hidden) return; try { await feeling(); show(); } catch (x) { told.textContent = x.message; } }, 1500);
+  };
+  make.onclick = async () => { try { await feeling({ ready: family }); show(); } catch (x) { told.textContent = x.message; } };
+  show(); return [told, foot];
+};
 const drawFeeling = () => {
   const part = el("div", "feels"), say = el("p"), redo = async (body) => { try { await feeling(body); part.replaceWith(drawFeeling()); menu.querySelector(".feels input,.feels button")?.focus(); } catch (x) { say.textContent = x.message; } };
   part.append(el("b", "title", "Emosiyalı cümlələr"));
@@ -188,6 +200,7 @@ const drawFeeling = () => {
     box.onchange = () => redo({ on: box.checked }); off.onclick = () => redo({ key: null }); foot.append(test, off);
     test.onclick = async () => { V.hush(); why = ""; if (await V.ready()) { V.speak("⟦qorxu⟧Alo? Kimsə var orada?"); V.flush(); } };
     say.textContent = "Yalnız hisslə deyilən cümlələrin mətni ElevenLabs-ə gedir və kredit xərcləyir. Robotik effekt onlara da qoşulur."; part.append(on, foot, say);
+    if (V.feels.includes(V.now.split(" ")[0]) || felt.voices.includes(V.now.split(" ")[0])) part.append(...drawReady(V.now.split(" ")[0]));
     // The copy of our own voice at ElevenLabs: the person makes it there from the sample and writes its id here.
     const family = V.now.split(" ")[0];
     if (["Etherion", "Etherial"].includes(family)) {

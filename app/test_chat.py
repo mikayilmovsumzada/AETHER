@@ -64,6 +64,7 @@ class ChatTest(unittest.TestCase):
         self.fake, self.model = FakeAgents(), Model()
         self.server = server.make(0, journal=Path(folder.name, "data", "journal.jsonl"), agents=self.fake, brain=self.model)
         self.addCleanup(self.server.server_close)
+        self.server.feeling = server.feeling.Feeling(Path(folder.name, "voice"), reach=lambda: False)  # not the person's own sentences
         self.chat = self.server.chat
         self.addCleanup(self.chat.close)
 

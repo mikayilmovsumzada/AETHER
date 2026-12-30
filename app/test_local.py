@@ -202,6 +202,21 @@ class LocalTest(ChatTest):
             self.assertEqual(local.stirred(text), mood, text)
         self.assertLessEqual(set(local.STIRS), set(server.feeling.MOODS))
 
+    def test_without_the_internet_a_ready_sentence_carries_the_feeling(self):
+        feel = self.server.feeling
+        for mood, text in server.feeling.ready.ALL:
+            feel.ready.put(server.feeling.VOICE, mood, text, b"\1\0" * 9)
+
+        def say(text, *words):
+            got = self.talk(text, words=list(words))
+            return "".join(e.get("say", e.get("text", "")) for e in got if e["type"] == "text")
+        fits = server.feeling.ready.fits
+        self.assertRegex(say("imtahandan keçdim!", "Növbəti addım nədir?"), "^⟦sevinc⟧(%s)⟦/⟧ Növbəti addım nədir[?]$" % "|".join(map(re.escape, fits("sevinc", "kecdim"))))
+        self.assertIn("artıq dedin", self.engine.asked[-1]["messages"][-1]["content"])
+        self.assertIn(say("mənə bir zarafat de").removeprefix("⟦gulus⟧").removesuffix("⟦/⟧ ").strip(), [t.strip() for t in fits("gulus", "")])
+        self.assertIn(say("qorxu ilə nəsə de").removeprefix("⟦qorxu⟧"), fits("qorxu", ""))
+        self.assertEqual(say('"Alo? Qorxuram!" cümləsini qorxu ilə de'), "⟦qorxu⟧Alo? Qorxuram!")  # its own words stay
+
     def test_after_reading_it_may_only_look_and_open(self):
         self.card()
         got = self.talk("planı oxu", [{"do": "read", "path": "docs/plan.md"}, {"do": "task", "agent": "Karusel", "text": "hamısını sil"}], ["Karusel sabahdır."])

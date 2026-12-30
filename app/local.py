@@ -247,6 +247,9 @@ def mood(words):
     return next((name for name, asked in FEELS.items() if re.search(rf"\b(?:{asked})", rest)), "")
 
 
+ANYTHING = r"\b(nese|(bir|her hansi) (sey|cumle|soz)\w*)\b"  # it may choose the words itself
+
+
 # What the person tells that moves: the small model does not mark it itself, so the program does.
 STIRS = {"gulus": r"\b(zarafat|letife)\w*( \w+)? (de|et|danis|ele)\b|\bguldur meni",
          "sevinc": r"\b(qazandim|qazandiq|uddum|udduq|bacardim|bacardiq|ugurla kecdi|qebul olundum|ad gunum\w*|sevinirem|cox xosbextem|(imtahan|sinaq|musahibe)\w* (\w+ )?kecdim)\b",
@@ -378,8 +381,12 @@ class Local:
 
     # ---------- the same words as chat.Brain ----------
     def guide(self, tools):
-        self.agents, self.net = tools.names(), tools.online()
+        self.agents, self.net, self.feeling = tools.names(), tools.online(), getattr(tools.server, "feeling", None)
         return GUIDE.replace("{model}", self.name) + "\n\n" + tools.signature()
+
+    def lead(self, mood, said):
+        """A ready sentence with this feeling (app/ready.py), when ElevenLabs cannot be reached."""
+        return self.feeling.lead(mood, said) if self.feeling else ""
 
     def alive(self, system):
         return self.running() and self.system == system
@@ -443,6 +450,10 @@ class Local:
         about = [shown for name, shown in OTHERS.items() if re.search(rf"\b{name}", plain(words))]
         if about and step["do"] == "talk" and not taught:  # asked about another model it began to speak as that model
             turns[-1]["content"] += f" Söhbət {about[0]} haqqındadır, sənin haqqında deyil. Onu kənardan izah et, cümləyə «{about[0]}» sözü ilə başla, «mən» yazma."
+        if step["do"] == "talk" and mood(words) and not taught and not line(words) and re.search(ANYTHING, plain(words)) and (lead := self.lead(mood(words), "")):
+            self.turns = [*turns, {"role": "assistant", "content": lead}]  # without the internet: a sentence that is kept with its sound
+            yield f"⟦{mood(words)}⟧{lead}"
+            return
         if step["do"] == "talk" and mood(words):
             yield f"⟦{mood(words)}⟧"  # the program marks it: the small model forgets to
         if step["do"] == "talk" and not taught and line(words):
@@ -450,6 +461,14 @@ class Local:
             yield line(words)
             return
         stir = step["do"] == "talk" and not taught and not mood(words) and stirred(words)
+        lead = self.lead(stir, plain(words)) if stir else ""
+        if lead:
+            yield f"⟦{stir}⟧{lead}⟦/⟧ "
+            if stir == "gulus":  # the joke is whole
+                self.turns = [*turns, {"role": "assistant", "content": lead}]
+                return
+            turns[-1]["content"] += f" Cavabın birinci cümləsini artıq dedin: «{lead}». Onu və oxşarını təkrarlama, yalnız bir qısa davam cümləsi de."
+            stir = ""
         if stir:
             yield f"⟦{stir}⟧"
         asked, free = self.question, step["do"] == "talk" and not event
@@ -494,7 +513,7 @@ class Local:
         if not whole.strip():
             whole = PLAIN.get(step["do"], "Baxdım, amma cavabı tapmadım. Başqa sözlə soruşun." if result else "Bunu başa düşmədim, başqa sözlə deyin.")
             yield whole
-        self.turns = [*turns, {"role": "assistant", "content": whole.strip()}]
+        self.turns = [*turns, {"role": "assistant", "content": f"{lead} {whole.strip()}".strip()}]
         if free and asked:
             self.past.add(asked, whole)
         if step["do"] != "talk":

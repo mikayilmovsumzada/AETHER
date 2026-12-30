@@ -11,6 +11,7 @@ from app import server
 from app.test_chat import ChatTest
 
 chat, feeling, Refused = server.chat, server.feeling, server.agentapi.Refused
+ready = feeling.ready
 KEY = "sk_" + "uydurma0" * 5
 
 
@@ -18,8 +19,9 @@ class FeelingTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
+        self.near = True
         self.home, self.asked, self.answer = Path(folder.name, "voice"), [], b"\1\0" * 100
-        self.voice = feeling.Feeling(self.home, self.ask)
+        self.voice = feeling.Feeling(self.home, self.ask, reach=lambda: self.near)
 
     def ask(self, url, headers, body):
         self.asked.append((url, headers, json.loads(body)))
@@ -32,19 +34,74 @@ class FeelingTest(unittest.TestCase):
             self.voice.say(body)
         return got.exception.code
 
+    def main(self, state):
+        return {k: v for k, v in state.items() if k != "ready"}
+
+    def make(self):
+        self.voice.do({"ready": "Etherion"})
+        self.voice.making.join(20)
+        return self.voice.state()["ready"]
+
+    def test_ready_sentences_are_made_once_and_sound_without_the_internet(self):
+        with self.assertRaises(Refused):
+            self.voice.do({"ready": "Etherion"})  # no key yet
+        self.voice.do({"key": KEY})
+        with self.assertRaises(Refused):
+            self.voice.do({"ready": "Etherial"})  # it has no voice there
+        n = len(ready.ALL)
+        self.assertEqual(self.make(), {"kept": {"Etherion": n}, "all": n, "busy": False, "why": ""})
+        self.assertEqual((len(self.asked), self.voice.used), (n, 0))
+        self.make()
+        self.assertEqual(len(self.asked), n)
+        self.answer = OSError()
+        self.voice.do({"key": None})
+        for mood, text in ready.ALL:  # the page may give the marks between the words another shape
+            self.assertEqual(self.voice.say({"text": text.replace(",", " ,").upper() if "i" not in text else text, "mood": mood, "name": "Etherion 1.0"}), feeling.wav(b"\1\0" * 100))
+        self.assertEqual(self.refused({"text": ready.ALL[0][1], "mood": "qezeb"}), "off")  # with another feeling it is another sound
+
+    def test_what_is_made_stays_when_the_credits_end(self):
+        self.voice.do({"key": KEY})
+        whole, ask = self.answer, self.voice.ask
+        self.voice.ask = lambda *a: ask(*a) if len(self.asked) < 5 else (_ for _ in ()).throw(self.error(402))
+        got = self.make()
+        self.assertEqual((got["kept"], got["busy"]), ({"Etherion": 5}, False))
+        self.assertIn("kredit", got["why"])
+        self.voice.ask, self.answer = ask, whole
+        self.voice.until = 0
+        self.assertEqual(self.make()["kept"], {"Etherion": len(ready.ALL)})
+
+    def test_a_ready_sentence_leads_only_when_the_service_cannot(self):
+        self.assertEqual(self.voice.lead("sevinc", "imtahandan kecdim"), "")  # none is kept
+        self.voice.do({"key": KEY})
+        self.make()
+        self.assertEqual(self.voice.lead("sevinc", "imtahandan kecdim"), "")
+        self.near = False
+        won = ready.fits("sevinc", "imtahandan kecdim")
+        self.assertEqual({self.voice.lead("sevinc", "imtahandan kecdim") for _ in won}, set(won))  # each once before any is said again
+        self.assertIn("sağ olsun", ready.fits("mehriban", "babam rehmete getdi")[0])
+        self.near = True
+        self.voice.do({"on": False})
+        self.assertTrue(self.voice.lead("qorxu", ""))
+
+    def test_the_ready_sentences_are_sound(self):
+        self.assertEqual(len({(m, ready.same(t)) for m, t in ready.ALL}), len(ready.ALL))
+        self.assertEqual({m for m, _ in ready.ALL}, set(feeling.MOODS))
+        for _, text in ready.ALL:
+            self.assertRegex(text, r"^[A-ZÇƏĞIİÖŞÜ][^\[\]⟦⟧0-9-]{8,199}[.!?]$")
+
     def error(self, code):
         return urllib.error.HTTPError("u", code, "", {}, io.BytesIO(b"{}"))
 
     def test_without_a_key_nothing_is_sent(self):
-        self.assertEqual(self.voice.do({}), {"key": False, "on": False, "own": [], "voices": ["Etherion"]})
+        self.assertEqual(self.main(self.voice.do({})), {"key": False, "on": False, "own": [], "voices": ["Etherion"]})
         self.assertEqual((self.refused({"text": "Alo?", "mood": "qorxu"}), self.asked), ("off", []))
 
     def test_the_key_is_locked_away_and_never_given_back(self):
-        self.assertEqual(self.voice.do({"key": f" {KEY} "}), {"key": True, "on": True, "own": [], "voices": ["Etherion"]})
+        self.assertEqual(self.main(self.voice.do({"key": f" {KEY} "})), {"key": True, "on": True, "own": [], "voices": ["Etherion"]})
         self.assertNotIn(KEY, (self.home / "elevenlabs.json").read_text())
         self.assertNotIn(KEY, json.dumps(self.voice.do({})))
-        self.assertEqual(feeling.Feeling(self.home, self.ask).state(), {"key": True, "on": True, "own": [], "voices": ["Etherion"]})  # after a restart
-        self.assertEqual(self.voice.do({"key": None}), {"key": False, "on": False, "own": [], "voices": ["Etherion"]})
+        self.assertEqual(self.main(feeling.Feeling(self.home, self.ask).state()), {"key": True, "on": True, "own": [], "voices": ["Etherion"]})  # after a restart
+        self.assertEqual(self.main(self.voice.do({"key": None})), {"key": False, "on": False, "own": [], "voices": ["Etherion"]})
         self.assertNotIn("key", (self.home / "elevenlabs.json").read_text())
         for wrong in ("", "qısa", "a b" * 20, 5, KEY + "\nX: y"):
             with self.assertRaises(Refused):
@@ -63,7 +120,7 @@ class FeelingTest(unittest.TestCase):
         for body, code in (({"text": "Alo?", "mood": "yoxdur"}, "bad_request"), ({"text": " ", "mood": "qorxu"}, "bad_request"), ({"text": "a" * 501, "mood": "qorxu"}, "too_long"),
                            ({"text": "açar sk-" + "a1B2c3D4" * 5, "mood": "qorxu"}, "secret")):
             self.assertEqual(self.refused(body), code)
-        self.assertEqual(self.voice.do({"on": False}), {"key": True, "on": False, "own": [], "voices": ["Etherion"]})
+        self.assertEqual(self.main(self.voice.do({"on": False})), {"key": True, "on": False, "own": [], "voices": ["Etherion"]})
         self.assertEqual((self.refused({"text": "Alo?", "mood": "qorxu"}), self.asked), ("off", []))
 
     def test_a_refused_key_or_empty_account_is_not_asked_again_at_once(self):

@@ -44,6 +44,9 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   hiss doğuranda), lokal beyin üçün onu `local.mood` və `local.stirred` qoyur; `chat.Sounds` işarəni yalnız `say`-də saxlayır, ekranda görünmür. Yalnız həmin mətn `/api/feeling`-dən internetə gedir, alınmasa, lokal səs oxuyur.
   Açar `~/.aether/voice/elevenlabs.json`-da Windows ilə (DPAPI) kilidlidir, səhifəyə qaytarılmır. Gündə ən çox 3000 simvol. Səs PCM gəlir, robotik effekti ona da
   `mouth_worker.finish` verir. Etherion və Etherial üçün ElevenLabs-dəki öz surətlərinin ID-si menyudan yazılır (nümunəni `Feeling.sample` düzəldir), ID yoxdursa, Etherion-u Abbas əvəz edir.
+- `ready.py` — bir dəfə ElevenLabs-də yaradılıb `~/.aether/voice/hazir/<səs ID-si>/`-də saxlanan 101 cümlə (PCM, effektsiz). `Feeling.say` əvvəlcə orada axtarır, tapsa heç nə göndərmir.
+  ElevenLabs əlçatan deyilsə (`Feeling.live`), lokal beyin cavaba uyğun hazır cümlə ilə başlayır (`Feeling.lead`). Söhbətdəki cümlələr saxlanmır. Mətn dəyişsə və ya yeni cümlə
+  əlavə olunsa, menyudakı «Qalanını yarat» yalnız çatmayanı yaradır. Səs faylları repoya qoyulmur.
   Test: `app.test_feeling` (heç nə göndərmir).
 - `internet.py` — IDENTITY-nin internetə yolu, hər iki beyin üçün: `search` (DuckDuckGo-nun skriptsiz səhifəsi, açar istəmir; cavab verməsə, Vikipediya) və `page` (səhifənin mətni).
   Lokal beyinə axtarışla birlikdə ilk açılan səhifənin mətni də verilir. Yalnız axtarışın tapdığı və ya istifadəçinin adını çəkdiyi sayt açılır, kompüterin və ev şəbəkəsinin ünvanları heç vaxt
