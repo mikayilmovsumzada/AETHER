@@ -19,6 +19,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import folder
 import varied
 from agentapi import Refused
 
@@ -137,6 +138,8 @@ def abroad(words):
 def steps(text, agents):
     found = re.match(r"\[nəticə\] (\w+):", text)
     if found:  # it has read something, or its step was refused and it may do that one again
+        if found[1] == "open":  # there is no such place: it may look for it
+            return ("talk", "find", "open")
         return ("talk", *LOOKS, "open", "show") if found[1] in LOOKS else ("talk", found[1]) if found[1] in EVERY and found[1] != "talk" else ("talk",)
     if re.search(r"^\[hadisə\] ", text, re.M):
         return ("talk", *(do for do in LOOKS if do not in NET))
@@ -325,6 +328,7 @@ class Local:
         self.process = self.job = self.timer = self.answer = None
         self.system, self.new, self.turns, self.agents, self.net, self.cuts, self.looked = None, True, [], [], True, 0, []
         self.past, self.topic, self.question = varied.Past(), None, ""  # what it has said already, what about itself it was last asked, and what it answers now
+        self.wish, self.denies = "", None  # the person's last words, and who tells that a step cannot be done
         self.named = {}  # tasks it has named in Azerbaijani already
 
     # ---------- the engine ----------
@@ -381,6 +385,7 @@ class Local:
 
     # ---------- the same words as chat.Brain ----------
     def guide(self, tools):
+        self.denies = getattr(tools, "denies", None)
         self.agents, self.net, self.feeling = tools.names(), tools.online(), getattr(tools.server, "feeling", None)
         return GUIDE.replace("{model}", self.name) + "\n\n" + tools.signature()
 
@@ -411,6 +416,8 @@ class Local:
             return
         if len(self.looked) >= TRIES:
             may = tuple(do for do in may if do not in LOOKS)
+        if sum(s["do"] == "open" for s in self.looked) > 1:  # both places it named do not exist
+            may = tuple(do for do in may if do != "open")
         words = "" if result or event else re.split(r"^İstifadəçi(?: \(səslə\))?: ", text, flags=re.M)[-1]  # the person's own
         taught = None if event or result else re.search(r"^\[dərs\] «.*?» yazılanda düzgün cavab: «(.*)»$", text, re.M)
         asked, long = varied.bare(plain(words)), varied.size(plain(words))
@@ -426,16 +433,20 @@ class Local:
             yield answer
             return
         self.question = asked if words else "" if event else self.question  # kept while it looks: what it found is told in new words too
+        if words and folder.wants_look(plain(words)):  # it said «bəli, var» without looking
+            may = tuple(do for do in may if do in ("find", "list", "grep", "read", "changes")) or may
         step = self.step(turns, ("voice",) if voiced(words) else self.net and abroad(words) or may)
         if step in self.looked:  # the same look again would bring the same
             step = {"do": "talk"}
-        self.looked += [step] if step["do"] in LOOKS else []
+        self.wish = words if words else "" if event else self.wish
+        no = step["do"] in ("open", "show") and self.denies and self.denies(step, self.wish)  # it cannot be done: nothing is said before the program answers
+        self.looked += [step] if step["do"] in LOOKS or no else []
         if step["do"] == "remind" and words:
             try:
                 step["when"] = right(step["when"], words)
             except ValueError:
                 pass  # a day that does not exist: the reminder itself is then refused
-        if step["do"] in LOOKS or step["do"] == "stop":  # it speaks when it has seen the result
+        if step["do"] in LOOKS or step["do"] == "stop" or no:  # it speaks when it has seen the result
             self.turns = [*turns, {"role": "assistant", "content": json.dumps(step, ensure_ascii=False)}]
             yield "@@ " + json.dumps(step, ensure_ascii=False) + "\n"
             return

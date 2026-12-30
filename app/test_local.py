@@ -243,6 +243,18 @@ class LocalTest(ChatTest):
         self.assertEqual(self.may(1), {"talk", "remind"})
         self.assertEqual(len(self.chat.memory.data["notes"]), 1)
 
+    def test_what_cannot_be_opened_is_never_said_to_be_open(self):
+        for steps in ([{"do": "open", "path": "Bitki"}] * 6, [{"do": "open", "path": w} for w in ("Bitki", "Agac", "Gul", "Ot")]):  # it said «açıldı» six times
+            got = self.talk("bitkiləri ekrana gətir", steps, ["Belə qovluq tapmadım.", "Açıldı.", "Açıldı."])
+            self.assertEqual(self.text(got).strip(), "Belə qovluq tapmadım.")
+            self.assertEqual([e for e in got if e["type"] == "do"], [])
+
+    def test_it_looks_before_it_says_what_there_is(self):
+        self.talk("CTF haqqında fayl var?", [{"do": "find", "what": "ctf"}], ["Tapmadım."])
+        self.assertEqual(self.may(0), {"find", "list", "grep", "read", "changes"})
+        self.talk("sualım var")
+        self.assertIn("talk", self.may())
+
     def test_a_word_with_an_ending_finds_the_name(self):
         self.assertIn("docs/plan.md", self.chat.tools.find({"what": "planini"}))
 

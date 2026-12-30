@@ -67,6 +67,7 @@ const sure = (cmd) => {
   if (cmd.do === "unknown") return false;
   if (cmd.do !== "search" && cmd.do !== "open") return true;
   if (cmd.do === "open" && cmd.folder) return B.groups.some((x) => C.fold(x.name) === cmd.what); // «src qovluğu» is not the file src.js: app/folder.py finds it
+  if (cmd.folder || cmd.file || /^(onu|bunu|\d|(birinci|ikinci|ucuncu|dorduncu|besinci|sonuncu)\w*)$/.test(cmd.what)) return false; // «salam faylı» is a name and no greeting: the program looks for it and says so when there is none
   if (cmd.do === "open" && (BRAIN.includes(cmd.what) || B.groups.some((x) => C.fold(x.name).startsWith(cmd.what)))) return true;
   return find(cmd.what).length === 1 || cmd.do === "open" && B.files.filter((f) => [base(f.p), base(f.p).replace(/\.[^.]+$/, "")].includes(cmd.what)).length === 1;
 };

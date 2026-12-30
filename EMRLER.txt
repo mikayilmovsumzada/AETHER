@@ -97,6 +97,8 @@ QISA ƏMRLƏR (həmin sətirdə, dərhal işləyir)
   fayllar       fayl panelini açır (köçürmə, ad dəyişmə, yeni qovluq, silmə)
   jurnal        agentlərin gördüyü işlər, token xərci və fayl əməliyyatlarınız
   qovluq        əsas qovluğu dəyişir
+  əsas qovluğu NexusWeb et     əvvəl seçilmiş əsas qovluğa keçir («əsas qovluq hansıdır» da soruşmaq olar)
+  media qovluğunu aç           qovluğu adının bir hissəsi ilə də tapır
   nexus         saytların, botların, tapşırıqların və açar tarixlərinin vəziyyəti
 
 MEDİA PLEYER

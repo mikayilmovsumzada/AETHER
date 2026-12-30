@@ -570,13 +570,26 @@ class Tools:
         now = self.map()
         return folder.find(fold(want), [f["p"] for f in now.listed], {g["dir"]: g["name"] for g in self.server.map.groups if g.get("dir")}, fold, near)
 
+    def denies(self, order, text):
+        """Why this step cannot be done, or nothing. The small model asks before it speaks: it used to say «açıldı» first."""
+        if order.get("do") == "open":
+            path = str(order.get("path", ""))
+            return "" if self.place(path) or len(self.folders(path)) == 1 else f"«{path[:120]}» yolu yoxdur, heç nə açılmadı. find ilə tap."
+        if order.get("do") == "show" and order.get("what") == "nexus" and re.search(r"\b(qovlu[qg]|papka)", fold(text)) and not re.search(r"\b(nexus|xidmet)", fold(text)):
+            return "İstifadəçi NEXUS yox, qovluq istəyir. Onu tapmamısansa, düz de və qovluğun adını soruş."
+        return ""
+
+    def masters(self, want):
+        """Folders that were the master before and may be meant by this name."""
+        known = [f for f in self.server.master.info()["folders"]]
+        fits = [(n, f) for f in known if (n := folder.level(folder.flat(want), folder.flat(fold(f["name"])))) is not None]
+        return [f for n, f in fits if n == min(n for n, _ in fits)]
+
     def wanted(self, text):
-        """The folders the person asks to open in plain words: one, a few alike, or none when the model has to think."""
+        """The folder meant by «X aç» without the word «qovluq». It may be a file or a window too: only a name that is nearly whole counts."""
         ask = folder.asked(fold(text))
-        found = self.folders(ask[0]) if ask else []
-        if ask and not ask[1]:  # «X aç» without the word «qovluq» may be a file or a window: only a name that is nearly whole counts
-            found = [p for p in found if len(found) == 1 and folder.level(folder.flat(ask[0]), folder.flat(fold(p.rsplit("/", 1)[-1]))) in (0, 4)]
-        return found
+        found = self.folders(ask) if ask else []
+        return found if len(found) == 1 and folder.level(folder.flat(ask), folder.flat(fold(found[0].rsplit("/", 1)[-1]))) in (0, 4) else []
 
     def card(self, name):
         cards, want = self.server.agents.mine(), fold(name).strip()
@@ -613,6 +626,7 @@ class Chat:
         self.sent, self.seen, self.spoke = set(), 0, 0  # tasks followed here; when a page was last in front; when the person last wrote
         self.watch = None  # what lets it speak first (watch.py)
         self.notes = []  # what happened since the model was last asked
+        self.offer = []  # places the program has just named: the next message may choose one
         self.sheet = None  # the rows of a brief it has just looked at, shown under its words
         self.task = None  # the one card that waits for the person
         self.gate = threading.Lock()  # one question to the model at a time
@@ -809,9 +823,8 @@ class Chat:
             self.notes.append(f"İstifadəçi səslə razılıq verdi, amma {task['card']['name']} qovluqda fayl dəyişən agentdir, ona tapşırıq səslə getmir. De ki, kartdakı «Göndər» düyməsini bassın.")
         elif task and (agrees(text) or declines(text)):
             self.settle(task, agrees(text))
-        elif found := self.tools.wanted(text):  # before the head: what waits to be told to the model stays for its next message
-            self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
-            return self.opened(turn, found)
+        if not (task and (agrees(text) or declines(text))) and self.placed(turn, text):  # before the head: what waits to be told to the model stays for its next message
+            return
         head = self.head(screen)
         if self.learns():
             head += [self.lessons(text)] if self.memory.data["lessons"] else []
@@ -845,14 +858,89 @@ class Chat:
             self.tell("sources", turn, rows=rows)
         self.keep(whole)
 
-    def opened(self, turn, found):
-        """Opens the folder that was asked for and names the one that is really on the screen."""
-        if len(found) == 1:
-            self.tell("do", turn, do="open", path=found[0], dir=True)
-            whole = f"«{found[0]}» qovluğu ekrandadır."
+    def master(self, turn, name, move):
+        """The master folder by name: only one that was chosen before, the same as with a click in its list. `move`: it was really asked for."""
+        do, now, found = None, build.ROOT, [] if name == "?" else self.tools.masters(name)
+        if name == "?":
+            whole = f"İndi əsas qovluq «{now.name}»-dir: {now}"
+        elif len(found) != 1:
+            do, whole = {"do": "show", "what": "root"}, "Bu adda əsas qovluq siyahıda yoxdur. Siyahını açdım, «Başqa qovluq seç» ilə göstərin." if not found else "Bu ada uyğun bir neçə qovluq var, siyahıdan seçin."
+        elif found[0]["now"]:
+            whole = f"Əsas qovluq onsuz da «{now.name}»-dir."
+        elif not move:
+            whole = f"«{found[0]['name']}» bu xəritədə yoxdur, o ayrıca əsas qovluqdur. Ona keçmək üçün «əsas qovluğu {found[0]['name']} et» deyin."
         else:
-            whole = "Belə bir neçə qovluq var: " + ", ".join(f"«{p}»" for p in found[:5]) + (f" və daha {len(found) - 5}" if len(found) > 5 else "") + ". Hansını açım?"
-        self.notes.append(f"İstifadəçi qovluq açmağı istədi, proqram özü cavab verdi: {whole}")
+            try:
+                self.tools.server.master.change(found[0]["path"])
+                do, whole = {"do": "root"}, f"Əsas qovluq indi «{found[0]['name']}»-dir, xəritə təzələnir."
+            except Refused as x:
+                whole = f"Əsas qovluq dəyişmədi. {x}"
+        self.notes.append(f"Əsas qovluq haqqında proqram özü cavab verdi: {whole}")
+        self.show(turn, whole, whole, "")
+        if do:
+            self.tell("do", turn, **do)
+        self.keep(whole)
+
+    def placed(self, turn, text):
+        """A folder or a file by its name is the program's own work, whichever brain it is. False: the model answers."""
+        said, offered, self.offer = fold(text), self.offer, []
+        mine = lambda: self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
+        if offered and (path := folder.chosen(said, offered)):
+            mine()
+            self.opened(turn, [path])
+            return True
+        name, named = folder.master(said), folder.named(said)
+        if name and (folder.MASTER.search(said) or not named or self.tools.masters(name) and not self.tools.folders(name)):
+            mine()
+            self.master(turn, name, True)
+            return True
+        if named and named[0] == "folder" and not named[2] and not self.tools.folders(named[1]) and self.tools.masters(named[1]):
+            mine()
+            self.master(turn, named[1], False)
+            return True
+        if named:
+            return self.called(turn, text, *named)
+        if found := self.tools.wanted(text):
+            mine()
+            self.opened(turn, found)
+        return bool(found)
+
+    def called(self, turn, text, sort, name, asks):
+        """A folder or a file asked for by its name, whatever word the name is. False when the model has to look for it."""
+        tools, now = self.tools, self.tools.map()
+        paths = [f["p"] for f in sorted(now.listed, key=lambda f: -f["m"]) if f["p"] in now.files]
+        found = tools.folders(name) if sort == "folder" else folder.files(name, paths, fold)
+        if not found and (tools.find({"what": name}) == SHUT or " " in name and any(folder.about(name, fold(f["p"] + " " + f.get("h", ""))) for f in now.listed)):
+            return False  # described by what is in it, or closed
+        self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
+        if found and asks:
+            self.offer = found
+            whole = f"Bəli, var: «{found[0]}»." if len(found) == 1 else f"Bəli, {len(found)} dənə var: " + ", ".join(f"«{p}»" for p in found[:5]) + (" və başqaları." if len(found) > 5 else ".")
+        elif found:
+            self.opened(turn, found)
+            return True
+        else:
+            at = fold(text).find(name)
+            own = text[at:at + len(name)] if at >= 0 and len(fold(text)) == len(text) else name  # in the person's own letters
+            whole = f"{'Xeyr, ' if asks else ''}«{build.ROOT.name}» içində «{own}» adlı {'qovluq' if sort == 'folder' else 'fayl'} yoxdur."
+            if near := folder.files(name, paths, fold) if sort == "folder" else tools.folders(name):
+                whole += f" Amma belə {'fayl' if sort == 'folder' else 'qovluq'} var: «{near[0]}»."
+                self.offer = near[:1]
+        self.notes.append(f"İstifadəçi adı ilə {'qovluq' if sort == 'folder' else 'fayl'} istədi, proqram özü cavab verdi: {whole}")
+        self.show(turn, whole, whole, "")
+        self.keep(whole)
+        return True
+
+    def opened(self, turn, found):
+        """Opens the folder or the file that was asked for and names the one that is really on the screen; several alike are offered."""
+        is_file = found[0] in self.tools.map().files
+        if len(found) == 1:
+            self.tell("do", turn, do="open", path=found[0], dir=not is_file)
+            whole = f"«{found[0]}» {'' if is_file else 'qovluğu '}ekrandadır."
+        else:
+            self.offer = found
+            whole = f"Belə bir neçə {'fayl' if is_file else 'qovluq'} var: " + ", ".join(f"«{p}»" for p in found[:5]) + (f" və daha {len(found) - 5}" if len(found) > 5 else "") + ". Hansını açım?"
+        self.notes.append(f"İstifadəçi qovluq və ya fayl açmağı istədi, proqram özü cavab verdi: {whole}")
         self.show(turn, whole, whole, "")
         self.keep(whole)
 
@@ -980,14 +1068,12 @@ class Chat:
                 self.tell("look", turn, what=what, about=about[:80])
                 return say(getattr(tools, what)({**order, "said": text} if what == "day" else order))
             if what == "open":
-                place = tools.place(str(order.get("path", "")))
-                if place is None and len(near := tools.folders(str(order.get("path", "")))) == 1:
-                    place = {"path": near[0], "dir": True}
-                if place is None:
-                    return say(f"«{str(order.get('path', ''))[:120]}» yolu yoxdur, find ilə tap.")
+                if no := tools.denies(order, text):
+                    return say(no)
+                place = tools.place(str(order.get("path", ""))) or {"path": tools.folders(str(order["path"]))[0], "dir": True}
                 self.tell("do", turn, do="open", **place)
-            elif what == "show" and order.get("what") == "nexus" and re.search(r"\b(qovlu[qg]|papka)", fold(text)) and not re.search(r"\b(nexus|xidmet)", fold(text)):
-                return say("İstifadəçi NEXUS yox, qovluq istəyir. Onu tapmamısansa, düz de və qovluğun adını soruş.")
+            elif what == "show" and (no := tools.denies(order, text)):
+                return say(no)
             elif what == "show" and order.get("what") in VIEWS:
                 self.tell("do", turn, do="show", what=order["what"])
             elif what == "voice" and order.get("name") in (*mouth.FAMILY, "Babək", "Banu", "off", None) and (order.get("name") or type(order.get("metal")) is bool):

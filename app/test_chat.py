@@ -100,8 +100,43 @@ class ChatTest(unittest.TestCase):
         self.say("sağ ol")
         self.assertIn("docs/old", self.model.asked[-1])  # the model hears of it with the next message
 
+    def test_the_master_folder_is_named_and_changed_by_the_program(self):
+        other = server.build.ROOT.parent / "Bağça"
+        (other / "gul").mkdir(parents=True)
+        (other / "gul" / "a.md").write_text("a", encoding="utf-8")
+        self.server.master.chosen = server.build.ROOT.parent / "root.txt"  # never the person's own choice
+        here = server.build.ROOT
+        self.assertIn(str(here), self.text(self.say("esas qovluq hansidir")))
+        got = self.say("əsas qovluq kimi Bağça qovluğuna keç")
+        self.assertEqual((server.build.ROOT, [e["what"] for e in got if e["type"] == "do"]), (here, ["root"]))  # never chosen before: only its list opens
+        self.server.master.list.parent.mkdir(parents=True, exist_ok=True)
+        self.server.master.list.write_text(json.dumps([str(other.resolve())]), encoding="utf-8")
+        self.assertIn("ayrıca", self.text(self.say("bağça qovluğunu aç")))
+        self.assertEqual(server.build.ROOT, here)
+        with mock.patch.dict(self.server.agents.working, {"x": "docs"}):
+            self.assertIn("dəyişmədi", self.text(self.say("əsas qovluğu bağça et")))
+        with mock.patch.object(server.master, "fit", Path):  # a temporary folder is a system one and would be refused
+            got = self.say("esas qovluq kimi Bağça qovluguna kec")
+        self.assertEqual((server.build.ROOT, [e["do"] for e in got if e["type"] == "do"]), (other.resolve(), ["root"]))
+        self.assertIn("onsuz da", self.text(self.say("əsas qovluğu bağça et")))
+        self.assertEqual(self.model.asked, [])
+
+    def test_a_greeting_can_be_a_name(self):
+        for text, said in (("salam qovlugunu ac", "«root» içində «salam» adlı qovluq yoxdur."), ("salam faylını aç", "«root» içində «salam» adlı fayl yoxdur."), ("sağ ol qovluğunu tap", "«root» içində «sağ ol» adlı qovluq yoxdur."),
+                           ("plan qovluğunu aç", "«root» içində «plan» adlı qovluq yoxdur. Amma belə fayl var: «docs/plan.md»."), ("plan faylını aç", "«docs/plan.md» ekrandadır."), ("salam, old qovluğunu aç", "«docs/old» qovluğu ekrandadır.")):
+            self.assertEqual(self.text(self.say(text)), said, text)
+        for text, said in (("sagol fayli var?", "Xeyr, «root» içində «sagol» adlı fayl yoxdur."), ("sağ ol faylı var?", "Xeyr, «root» içində «sağ ol» adlı fayl yoxdur."), ("plan faylı var?", "Bəli, var: «docs/plan.md»."),
+                           ("old qovluğu haradadır?", "Bəli, var: «docs/old».")):
+            got = self.say(text)
+            self.assertEqual((self.text(got), [e for e in got if e["type"] == "do"]), (said, []), text)
+        self.assertEqual([e["path"] for e in self.say("onu aç") if e["type"] == "do"], ["docs/old"])
+        self.assertEqual(self.model.asked, [])
+        self.assertEqual(self.text(self.say("salam", "Salam!")), "Salam!")
+        self.say(".env faylını aç")
+        self.assertIn(".env", self.model.asked[-1])  # closed files are still explained by the model
+
     def test_nexus_does_not_open_for_a_folder_nobody_has(self):
-        got = self.say("bitki qovluğunu aç", '@@ {"do":"show","what":"nexus"}', "Belə qovluq tapmadım.")
+        got = self.say("bitkilər olan qovluğu ekrana gətir", '@@ {"do":"show","what":"nexus"}', "Belə qovluq tapmadım.")
         self.assertEqual([e for e in got if e["type"] == "do"], [])
         self.assertIn("qovluq istəyir", self.model.asked[-1])
         got = self.say("köhnəni göstərsən yaxşı olar", 'Açıram.\n@@ {"do":"open","path":"old"}')  # a name in place of the path

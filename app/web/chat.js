@@ -55,6 +55,10 @@ const act = (e) => {
     if (!e.dir) { const i = B.find(e.path); if (i >= 0) B.pick(i); return; }
     const g = B.groups.findIndex((x) => x.dir === e.path); if (g >= 0) B.openGroup(g); else B.folder(e.path); return;
   }
+  if (e.do === "root") { // everything on the page belongs to the folder; its words are heard first
+    if (window.aetherFiles?.unsaved?.()) { note("Redaktorda saxlanmamış mətn var. Onu saxlayıb F5 basın."); return; }
+    const end = performance.now() + 9000, go = () => { if ((V.speaking || busy) && performance.now() < end) setTimeout(go, 300); else location.reload(); }; setTimeout(go, 1500); return;
+  }
   if (e.what === "home") { window.aetherNexus?.close?.(); window.aetherAudit?.close(); window.aetherFiles?.close?.(); window.aetherAgents?.close?.(); B.folder(null); B.clear(); B.wake(false); return; }
   const cmd = { nexus: { do: "nexus" }, audit: { do: "audit" }, files: { do: "files" }, journal: { do: "journal" }, agents: { do: "agents" }, root: { do: "root" }, brain: { do: "shape", shape: 1 }, galaxy: { do: "shape", shape: 0 }, time: { do: "shape", shape: 2 }, memory: { do: "memory" } }[e.what];
   if (cmd) U.run(cmd);
