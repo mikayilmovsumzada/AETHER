@@ -1,6 +1,6 @@
 """The process behind mouth.py, run by the voice's own Python: one line of JSON comes in, a line and a WAV file go out.
 
-`python mouth_worker.py <home>` serves. `python mouth_worker.py <home> make "Etherion 1.1" "male, low pitch" 13` makes a new voice.
+`python mouth_worker.py <home>` serves. `python mouth_worker.py <home> make "Etherion 1.1" "male, low pitch" 13` makes a new voice, with `ru` at the end the way it speaks Russian.
 """
 import io
 import json
@@ -17,6 +17,15 @@ STEPS = 16  # 32 sounds the same and takes twice as long
 METAL = 0.6  # how strong the light metallic effect is, 0 to 1 (0.45 was too little for the user, 0.8 blurs words)
 LOUD = 0.11  # the same loudness for every sentence
 SAMPLE = "Salam, mən sizin köməkçinizəm. Bu gün fayllarınıza baxdım, hər şey qaydasındadır. İstəsəniz, birlikdə davam edək."
+
+SAMPLES = {  # the same words in the other languages: a voice speaks like the sample it was given, so each language has its own
+    "en": ("Hello, I am your assistant. I looked through your files today, and everything is in order. If you like, we can go on together.", "Hello, I am your assistant. I looked through your files today, and everything is in order. If you like, we can go on together."),
+    "tr": ("Merhaba, ben sizin asistanınızım. Bugün dosyalarınıza baktım, her şey yolunda. İsterseniz birlikte devam edelim.", "Merhaba, ben sizin asistanınızım. Bugün dosyalarınıza baktım, her şey yolunda. İsterseniz birlikte devam edelim."),
+    "ru": ("Здравствуйте, я ваш помощник. Сегодня я просмотрел ваши файлы, всё в порядке. Если хотите, давайте продолжим вместе.", "Здравствуйте, я ваша помощница. Сегодня я просмотрела ваши файлы, всё в порядке. Если хотите, давайте продолжим вместе."),
+    "de": ("Hallo, ich bin Ihr Assistent. Ich habe mir heute Ihre Dateien angesehen, alles ist in Ordnung. Wenn Sie möchten, machen wir zusammen weiter.", "Hallo, ich bin Ihre Assistentin. Ich habe mir heute Ihre Dateien angesehen, alles ist in Ordnung. Wenn Sie möchten, machen wir zusammen weiter."),
+    "fr": ("Bonjour, je suis votre assistant. J'ai regardé vos fichiers aujourd'hui, tout est en ordre. Si vous voulez, continuons ensemble.", "Bonjour, je suis votre assistante. J'ai regardé vos fichiers aujourd'hui, tout est en ordre. Si vous voulez, continuons ensemble."),
+    "es": ("Hola, soy su asistente. Hoy he revisado sus archivos y todo está en orden. Si quiere, seguimos juntos.", "Hola, soy su asistente. Hoy he revisado sus archivos y todo está en orden. Si quiere, seguimos juntos."),
+}
 
 
 def metal(y, k=METAL):
@@ -67,6 +76,21 @@ def finish(raw, effect):
     return wav(level(metal(sound) if effect else sound))
 
 
+def joined(sounds):
+    """Parts of one sentence without the silence around them, equally loud, a short breath between them."""
+    import numpy as np
+    out = []
+    for y in sounds:
+        y = np.nan_to_num(np.asarray(y, np.float64))
+        top = max(1e-6, float(np.abs(y).max()))
+        on = np.flatnonzero(np.abs(y) > 0.03 * top)
+        y = y[max(0, on[0] - RATE // 30):on[-1] + RATE // 20] if len(on) else y
+        y = y * LOUD / max(1e-6, float(np.sqrt(np.mean(y[np.abs(y) > 0.1 * top] ** 2))) if len(on) else 1)
+        edge = np.minimum(1, np.minimum(np.arange(len(y)), np.arange(len(y))[::-1]) / (RATE * 0.008))  # no click at the seam
+        out += [y * edge, np.zeros(RATE // 25)]
+    return np.concatenate(out[:-1])
+
+
 class Voice:
     def __init__(self, home):
         import torch
@@ -76,26 +100,36 @@ class Voice:
         self.torch, self.home, self.known = torch, Path(home), {}
         self.model = OmniVoice.from_pretrained(str(self.home / "model"), device_map="cuda:0", dtype=torch.float16)
 
-    def prompt(self, name):
+    def prompt(self, name, lang="az"):
+        """The sample the voice follows. With the Azerbaijani one it had an Azerbaijani accent in every language (voices/<language>/ holds the others)."""
         from omnivoice.models.omnivoice import VoiceClonePrompt
-        path = self.home / "voices" / f"{name}.pt"
-        key = name, path.stat().st_mtime_ns
+        path = self.home / "voices" / lang / f"{name}.pt"
+        path = path if path.exists() else self.home / "voices" / f"{name}.pt"
+        key = name, lang, path.stat().st_mtime_ns
         if key not in self.known:
             self.known = {**self.known, key: VoiceClonePrompt.load(str(path))}
         return self.known[key]
 
-    def say(self, text, name, effect):
+    def say(self, text, name, effect, lang="az"):
         self.torch.manual_seed(7)  # the same sentence always sounds the same
-        sound = self.model.generate(text=text, voice_clone_prompt=self.prompt(name), language="az", num_step=STEPS)[0]
+        sound = self.model.generate(text=text, voice_clone_prompt=self.prompt(name, lang), language=lang, num_step=STEPS)[0]
         return wav(level(metal(sound) if effect else sound))
 
-    def make(self, name, about, seed):
+    def mixed(self, parts, name, effect):
+        """A sentence with words of other languages: every part is made in its own language, then they are joined."""
+        self.torch.manual_seed(7)
+        texts = [t if k == len(parts) - 1 or t[-1] in ",;:" else t.rstrip(".") + "," for k, (t, _) in enumerate(parts)]  # it goes on: the voice must not fall as at an end
+        sound = joined(self.model.generate(text=texts, voice_clone_prompt=[self.prompt(name, lang) for _, lang in parts], language=[lang for _, lang in parts], num_step=STEPS))
+        return wav(level(metal(sound) if effect else sound))
+
+    def make(self, name, about, seed, lang="az"):
         import soundfile
         self.torch.manual_seed(seed)
-        path = self.home / "voices" / f"{name}.wav"
-        path.parent.mkdir(exist_ok=True)
-        soundfile.write(path, self.model.generate(text=SAMPLE, instruct=about, language="az", num_step=32)[0], RATE)
-        self.model.create_voice_clone_prompt(ref_audio=str(path), ref_text=SAMPLE).save(str(path.with_suffix(".pt")))
+        path = self.home / "voices" / ("" if lang == "az" else lang) / f"{name}.wav"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        said = SAMPLE if lang == "az" else SAMPLES[lang]["female" in about]
+        soundfile.write(path, self.model.generate(text=said, instruct=about, language=lang, num_step=32)[0], RATE)
+        self.model.create_voice_clone_prompt(ref_audio=str(path), ref_text=said).save(str(path.with_suffix(".pt")))
 
 
 def main():
@@ -116,8 +150,11 @@ def main():
             if "pcm" in order:
                 sound = finish(sys.stdin.buffer.read(order["pcm"]), order["metal"])
                 answer = {"size": len(sound)}
+            elif voice and "parts" in order:
+                sound = voice.mixed(order["parts"], order["voice"], order["metal"])
+                answer = {"size": len(sound)}
             elif voice:
-                sound = voice.say(order["text"], order["voice"], order["metal"])
+                sound = voice.say(order["text"], order["voice"], order["metal"], order.get("lang", "az"))
                 answer = {"size": len(sound)}
         except Exception:
             sound, answer = b"", {"error": "failed"}
@@ -127,6 +164,6 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[2:3] == ["make"]:
-        Voice(sys.argv[1]).make(sys.argv[3], sys.argv[4], int(sys.argv[5]))
+        Voice(sys.argv[1]).make(sys.argv[3], sys.argv[4], int(sys.argv[5]), *sys.argv[6:7])
     else:
         main()

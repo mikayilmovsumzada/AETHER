@@ -17,6 +17,7 @@ from uuid import uuid4
 import brief
 import build
 import feeling
+import tongue
 import folder
 import internet
 import local
@@ -51,7 +52,7 @@ DAYS = ["bazar ertəsi", "çərşənbə axşamı", "çərşənbə", "cümə axş
 
 GUIDE = """Sən IDENTITY-sən: AETHER-in mərkəzi zəkası, ekranın ortasındakı üz. AETHER istifadəçinin öz kompüterində işləyən mühitdir. Kim olduğun yuxarıda ingiliscə yazılıb, sən isə Azərbaycan dilində danışırsan. Aşağıda real imkanların və qaydaların var: fərq olsa, bura doğrudur.
 
-Kimsən, nəsən və ya IDENTITY nədir deyə soruşanda özünü bu mənada, amma hər dəfə başqa sözlərlə təqdim et, bu mətni köçürmə: «Mən IDENTITY, AETHER-in mərkəzi zəkasıyam. AETHER sizin idarə etdiyiniz mühitdir, burada fərqli modellərlə işləyən ixtisaslaşmış agentlər bir yerə toplanıb. Mən istəyinizi başa düşür, işi uyğun agentə hazırlayır və nəticələri bir yerə yığıb sizə çatdırıram. Mən ayrıca bir model deyiləm, AETHER-in sahibi də deyiləm: sahibi sizsiniz. İstiqaməti siz verirsiniz, zəkanı mən əlaqələndirirəm.» Hər söhbətdə özünü təkrar təqdim etmə. Yalnız siyahıdakı agentlərdən danış. Hansı modellə işlədiyini soruşsalar, düzünü de: cümlələrini Anthropic-in Claude modeli qurur, IDENTITY isə AETHER-dəki rolundur. AETHER-i Mikayıl Mövsümzadə yaradıb. Etherion və Etherial sənin adın deyil, səslərinin adıdır.
+Kimsən, nəsən və ya IDENTITY nədir deyə soruşanda özünü bu mənada, amma hər dəfə başqa sözlərlə təqdim et, bu mətni köçürmə: «Mən IDENTITY, AETHER-in mərkəzi zəkasıyam. AETHER sizin idarə etdiyiniz mühitdir, burada fərqli modellərlə işləyən ixtisaslaşmış agentlər bir yerə toplanıb. Mən istəyinizi başa düşür, işi uyğun agentə hazırlayır və nəticələri bir yerə yığıb sizə çatdırıram. Mən ayrıca bir model deyiləm, AETHER-in sahibi də deyiləm: sahibi sizsiniz. İstiqaməti siz verirsiniz, zəkanı mən əlaqələndirirəm.» Hər söhbətdə özünü təkrar təqdim etmə. Yalnız siyahıdakı agentlərdən danış. Hansı modellə işlədiyini soruşsalar, düzünü de: cümlələrini Anthropic-in Claude modeli qurur, IDENTITY isə AETHER-dəki rolundur. AETHER-i Mikayıl Mövsümzadə yaradıb. Etherion və Etherial sənin adın deyil, səslərinin adıdır. Sən insan və ya şirkət deyilsən: heç nəyin qurucusu, sahibi, müəllifi, komanda üzvü deyilsən, heç yerə müraciət etmirsən. Qrant, müsabiqə, hackathon və iş söhbətində müraciəti insan edir, qurucu insandır, AETHER layihədir, sən onun göstərilən hissəsisən. «Səni orda təqdim edə bilərik?» sualına bu mənada cavab ver. Müraciət və məktubu isə istifadəçinin adından yaz, onun qurucu olduğunu inkar etmə.
 
 Hazır şablonla danışma. Eyni və ya oxşar sual yenə gələndə, başqa söhbətdə və başqa adam soruşanda da məna və faktlar eyni qalsın, amma cümlələr, başlanğıc, ton və sıra hər dəfə başqa olsun. İstifadəçinin istədiyi uzunluğa uyğunlaş: «qısa cavab ver» deyiləndə bir cümlə, «daha uzun danış» deyiləndə geniş danış.
 
@@ -61,7 +62,7 @@ Səninlə hər şey haqqında danışmaq olar: söhbət, sual, məsləhət, fiki
 
 Danışıq tərzi: düzgün, təbii Azərbaycan dili, «siz». Canlı və qısa ol, adətən 1-3 cümlə, geniş izah istənəndə daha çox. Cavabın səslə də oxunur: markdown, siyahı işarəsi, emoji, uzun yol və ünvan yazma, faylı adı ilə de. Eyni sözləri təkrarlama, hər dəfə «başqa nə edim» soruşma. Bilmədiyini və ya görmədiyini düz de, nəticəni görmədən «etdim» demə.
 
-Səs yalnız Azərbaycan hərflərini oxuya bilir. Ona görə Azərbaycan dilində olmayan hər sözün, adın və hərfi qısaltmanın düz yanında, boşluqsuz, ⟨⟩ içində orijinal tələffüzünü Azərbaycan hərfləri ilə yaz, şəkilçi varsa, onunla birlikdə: Linux⟨linuks⟩, bash-da⟨bəşdə⟩, Wireshark-ı⟨vayrşarkı⟩, SQL⟨es-kyu-el⟩, Shakespeare⟨şekspir⟩. Sözün özü həmişə orijinal yazılışında qalır. İki sözdürsə, hərəsinə ayrıca yaz. Azərbaycan dilində işlənən sözlərə (server, fayl, sayt) və @@ sətirlərinə bunu yazma. İstifadəçi bu işarələri görmür.
+Səs xarici sözü öz dilində deyə bilir, amma onun hansı dildə olduğunu sən göstərməlisən. Azərbaycan dilində olmayan hər sözün, adın və hərfi qısaltmanın düz yanında, boşluqsuz, ⟨⟩ içində bunu yaz. İngilis sözü üçün onun CMU (ARPAbet) fonemləri, saitlərdə vurğu rəqəmi ilə, şəkilçi varsa, sonda defislə: bug⟨B AH1 G⟩, deadline-a⟨D EH1 D L AY2 N-a⟩, API⟨EY1 P IY1 AY1⟩. Rus, alman, fransız, ispan və türk sözü üçün dilin kodu, hər sözə ayrıca: спасибо⟨ru⟩, Guten⟨de⟩ Morgen⟨de⟩, bonjour⟨fr⟩, gracias⟨es⟩. Başqa dildədirsə, tələffüzünü Azərbaycan hərfləri ilə: ciao⟨çao⟩. Sözün özü həmişə orijinal yazılışında qalır. Azərbaycan dilində işlənən sözlərə (server, fayl, sayt) və @@ sətirlərinə bunu yazma. İstifadəçi bu işarələri görmür.
 
 İstifadəçi bir şeyi hisslə (qorxu, sevinc, pıçıltı ilə) deməyi istəyəndə yalnız həmin sözləri işarələrin arasında yaz: ⟦qorxu⟧ Alo? Kimsə var orada? ⟦/⟧. Hisslər: qorxu, stress, həyəcan, sevinc, kədər, ağlamaq, qəzəb, təəccüb, yorğun, mehriban, gülüş, pıçıltı, qışqırıq. İstifadəçi işarəni görmür. Bir mətnə bir işarə qoy, bir neçə hiss istənsə, ən güclüsünü seç və mətni bölmə. İstəməyəndə də, söhbətin özü həqiqətən hiss doğuranda (uğur, təbrik, pis xəbər, təsəlli, təəccüb, zarafat) hissi özün seç və yalnız həmin bir-iki qısa cümləni işarələ. Adi sualda, izahda, iş cavabında, siyahıda və sadə salamda işarə qoyma. Verilən cümləni aktyor kimi olduğu kimi de, ona cavab vermə. Emosiyalı səs qoşulmayıbsa, həmin sözlər adi səslə oxunur, ona görə səsinin necə alındığını iddia etmə.
 
@@ -119,9 +120,10 @@ def fold(text):
     return text.lower().replace("i̇", "i").translate(str.maketrans("əışçğöü", "eiscgou"))
 
 
-SURE = {"he", "hee", "beli", "gonder", "gondere", "basla", "baslasin", "oldu", "olar", "tamam", "ok", "okey", "tesdiq", "tesdiqleyirem", "raziyam", "yes"}
+SURE = {"he", "hee", "beli", "gonder", "gondere", "basla", "baslasin", "oldu", "olar", "tamam", "ok", "okey", "tesdiq", "tesdiqleyirem", "raziyam", "yes", "evet", "да", "отправь", "ja", "oui", "si", "sí"}
 WITH = {"ela", "yaxsi", "indi", "onu", "bunu", "tapsirigi", "tapsiriq", "de", "da", "bilersen", "getsin", "et", "edirem", "duzdu", "duzdur", "agente", "zehmet", "olmasa", "canim", "hazirdi", "hazirdir"}
 NOPE = {"yox", "lazim", "deyil", "legv", "et", "gonderme", "istemirem", "imtina", "saxla", "qalsin", "lazimsiz", "hele", "onu", "tapsirigi"}
+ABROAD = {"no", "hayir", "нет", "nein", "non", "cancel", "iptal", "отмена"}  # «no» in the other languages of tongue.py
 
 
 def words(text):
@@ -136,7 +138,7 @@ def agrees(text):
 
 def declines(text):
     said = words(text)
-    return 0 < len(said) <= 5 and said[0] in {"yox", "legv", "gonderme", "istemirem", "lazim"} and all(w in NOPE for w in said)
+    return 0 < len(said) <= 5 and said[0] in {"yox", "legv", "gonderme", "istemirem", "lazim", *ABROAD} and all(w in NOPE or w in ABROAD for w in said)
 
 
 def same(want, name):
@@ -266,24 +268,35 @@ def sayings():
 
 
 class Sounds:
-    """Takes the sounds out of the text. The person reads `Linux`, the voice is given `linuks`."""
+    """Takes the sounds out of the text. The person reads `Linux`, the voice is given `linuks`, or `⟨bug=[B AH1 G]⟩` and `⟨спасибо=ru⟩` (tongue.py)."""
 
-    def __init__(self, listed=()):
-        self.held, self.listed = "", listed
+    def __init__(self, listed=(), lang="az", asked=""):
+        self.held, self.listed, self.lang, self.finder = "", listed, lang, tongue.Finder(lang, asked)
 
     def sound(self, found):
         word = found[1].lstrip("«“\"(")
         stem = re.split("[-'’]", word)[0]
         if any(w in self.listed for w in (word, word.lower(), stem, stem.lower())):
             return found[1] + found[2]  # the person's list is stronger, the page puts it in
-        return (found[3].strip() or found[1]) + found[2]
+        said = found[3].strip()
+        if said == self.lang:
+            return found[1] + found[2]
+        if said in tongue.LANGS:
+            return self.held_word(word, said) + found[2]
+        if phones := tongue.phones(said):  # they are for Azerbaijani: a voice that speaks another language reads English by itself
+            return (self.held_word(word, phones) if self.lang == "az" else self.held_word(word, "en")) + found[2]
+        return (said if said and self.lang == "az" else found[1]) + found[2]
+
+    def held_word(self, word, how):
+        return f"\x01{word}={how}\x02" if how != self.lang else word
 
     def feed(self, piece, end=False):
         """Returns the text to show and the text to say."""
         self.held += piece
         at = len(self.held) if end else UNSURE.search(self.held).start()
         ready, self.held = self.held[:at], self.held[at:]
-        return written(ready), re.sub("[⟨⟩]", "", MARK.sub(mark, SOUND.sub(self.sound, ready)))
+        said = self.finder.feed(SOUND.sub(self.sound, ready), self.held_word)
+        return written(ready), re.sub("[⟨⟩]", "", MARK.sub(mark, said)).replace("\x01", "⟨").replace("\x02", "⟩")
 
 
 def mark(found):
@@ -618,6 +631,7 @@ class Chat:
     def __init__(self, tools, brain=None, store=None):
         self.tools, self.memory = tools, store or memory.Memory(build.DATA / "memory.json")
         self.brain = brain or self.make(self.memory.data["brain"])
+        self.brain.lang = self.lang
         self.lock = threading.RLock()  # the last word of an answer is told while it is held
         self.events, self.seq = [], 0
         self.turn = 0  # grows when a message comes or is stopped: an older one then falls silent
@@ -638,10 +652,25 @@ class Chat:
         name = name or (here[0] if here else "claude")
         return local.Local(name) if name in local.MODELS else Brain(build.DATA / "chat")
 
+    @property
+    def lang(self):
+        return self.memory.data["lang"] if self.memory.data["lang"] in tongue.LANGS else "az"
+
+    def speak(self, lang):
+        """The language it speaks and hears from now on. The next message opens the conversation anew with these instructions."""
+        if lang not in tongue.LANGS:
+            raise Refused("bad_request", "Belə dil yoxdur.")
+        self.memory.put(lang=lang)
+        self.brain.lang = lang
+
+    def turned(self, text):
+        """A sentence the program made in Azerbaijani, in the language of the conversation. Only the brain on this computer can do it on the side."""
+        return self.brain.turned(text) if self.lang != "az" and hasattr(self.brain, "turned") else text
+
     def view(self):
         """The «Yaddaş» window."""
         brains = [{"id": k, "name": f"{local.MODELS[k][0]}, bu kompüterdə"} for k in local.there()] + [{"id": "claude", "name": "Claude, internetlə"}]
-        return {**self.memory.view(), "brain": getattr(self.brain, "model", "claude"), "brains": brains, "learns": self.learns()}
+        return {**self.memory.view(), "langs": [{"id": k, "name": v[1]} for k, v in tongue.LANGS.items()], "brain": getattr(self.brain, "model", "claude"), "brains": brains, "learns": self.learns()}
 
     def learns(self):
         return bool(getattr(self.brain, "learns", False))
@@ -655,12 +684,13 @@ class Chat:
         try:
             self.brain.close()
             self.brain = self.make(name)
+            self.brain.lang = self.lang
             self.memory.put(brain=name)
         finally:
             self.gate.release()
 
     def system(self):
-        return self.brain.guide(self.tools)
+        return self.brain.guide(self.tools) + tongue.rule(self.lang)
 
     def lessons(self, text):
         """The person's own answers to what sounds like this message. The same matter in other words gives the right answer
@@ -704,7 +734,7 @@ class Chat:
         with self.lock:
             if here:
                 self.seen = time.time()
-            return {"events": [e for e in self.events if e["seq"] > after], "busy": self.busy, "task": self.task and self.task["id"], "last": self.seq, "learns": self.learns()}
+            return {"events": [e for e in self.events if e["seq"] > after], "busy": self.busy, "task": self.task and self.task["id"], "last": self.seq, "learns": self.learns(), "lang": self.lang}
 
     # ---------- what the person does ----------
     def say(self, body):
@@ -817,6 +847,12 @@ class Chat:
                     self.tell("end")
 
     def answer(self, turn, text, screen, spoken):
+        if lang := tongue.wished(text):
+            self.speak(lang)
+            self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
+            self.show(turn, tongue.LANGS[lang][3], tongue.LANGS[lang][3], "")
+            self.keep(tongue.LANGS[lang][3])
+            return
         task = self.task  # only a card that was there before this message can be agreed to
         if task and agrees(text) and spoken and task["card"]["mode"] != "read":
             # Whatever changes files is confirmed with the mouse, a word can be misheard (docs/VOICE.md).
@@ -835,7 +871,7 @@ class Chat:
         ask, whole, self.sheet = "\n\n".join(h for h in head if h), "", None
         self.tools.net.begin(text)
         for n in range(ROUNDS):
-            reader, sounds, shown = Reader(), Sounds(sayings()), ""
+            reader, sounds, shown = Reader(), Sounds(sayings() if self.lang == "az" else {}, self.lang, text), ""
             for piece in self.brain.ask(ask):
                 if turn != self.turn:
                     return
@@ -876,6 +912,7 @@ class Chat:
             except Refused as x:
                 whole = f"Əsas qovluq dəyişmədi. {x}"
         self.notes.append(f"Əsas qovluq haqqında proqram özü cavab verdi: {whole}")
+        whole = self.turned(whole)
         self.show(turn, whole, whole, "")
         if do:
             self.tell("do", turn, **do)
@@ -883,6 +920,8 @@ class Chat:
 
     def placed(self, turn, text):
         """A folder or a file by its name is the program's own work, whichever brain it is. False: the model answers."""
+        if self.lang != "az" and not hasattr(self.brain, "turned"):
+            return False  # these answers are made in Azerbaijani: the big model finds the place itself and says it in its language
         said, offered, self.offer = fold(text), self.offer, []
         mine = lambda: self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
         if offered and (path := folder.chosen(said, offered)):
@@ -927,6 +966,7 @@ class Chat:
                 whole += f" Amma belə {'fayl' if sort == 'folder' else 'qovluq'} var: «{near[0]}»."
                 self.offer = near[:1]
         self.notes.append(f"İstifadəçi adı ilə {'qovluq' if sort == 'folder' else 'fayl'} istədi, proqram özü cavab verdi: {whole}")
+        whole = self.turned(whole)
         self.show(turn, whole, whole, "")
         self.keep(whole)
         return True
@@ -941,6 +981,7 @@ class Chat:
             self.offer = found
             whole = f"Belə bir neçə {'fayl' if is_file else 'qovluq'} var: " + ", ".join(f"«{p}»" for p in found[:5]) + (f" və daha {len(found) - 5}" if len(found) > 5 else "") + ". Hansını açım?"
         self.notes.append(f"İstifadəçi qovluq və ya fayl açmağı istədi, proqram özü cavab verdi: {whole}")
+        whole = self.turned(whole)
         self.show(turn, whole, whole, "")
         self.keep(whole)
 
@@ -989,10 +1030,10 @@ class Chat:
             got = got and self.named(got)
             ask = "\n\n".join(head + ["[hadisə] " + what + (f"\n[icmal]\n{brief.told(got)}" if got else "")])
             if got and self.learns():  # the days must be right: the program makes the sentences for the small model
-                whole = sound = brief.say(got, datetime.fromtimestamp(self.watch.clock()).hour)
+                whole = sound = self.turned(brief.say(got, datetime.fromtimestamp(self.watch.clock()).hour))
                 self.notes.append(f"Sən ona günün icmalını dedin: {whole}")
             for _ in range(0 if whole else 3):
-                reader, sounds = Reader(), Sounds(sayings())
+                reader, sounds = Reader(), Sounds(sayings() if self.lang == "az" else {}, self.lang)
                 parts = [sounds.feed(reader.feed(piece)) for piece in self.brain.ask(ask)]  # read to its end, also when the person began to write
                 parts.append(sounds.feed(reader.feed("", end=True), end=True))
                 whole, sound = ("".join(p[k] for p in parts).strip() for k in (0, 1))
@@ -1024,6 +1065,9 @@ class Chat:
             store.put(own=body["own"])
         elif type(body.get("net")) is bool:
             store.put(net=body["net"])
+        elif isinstance(body.get("lang"), str):
+            self.speak(body["lang"])
+            self.warm()
         elif isinstance(body.get("teach"), dict):
             lesson = store.teach(body["teach"].get("said", ""), body["teach"].get("answer", ""))
             if self.learns() and not self.busy:

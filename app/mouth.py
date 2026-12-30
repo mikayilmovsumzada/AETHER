@@ -12,6 +12,7 @@ from pathlib import Path
 
 import ear
 import numerals
+import tongue
 from agentapi import Refused
 
 HOME = Path.home() / ".aether" / "voice"
@@ -70,7 +71,16 @@ class Mouth(ear.Ear):
             raise Refused("bad_request", "Oxunacaq mətn yoxdur.")
         if not isinstance(name, str) or name not in self.names():
             raise Refused("no_voice", "Belə səs yoxdur.")
-        return self.order({"text": numerals.spoken(" ".join(text[:LONGEST].split())), "voice": name, "metal": metal})
+        lang = body.get("lang", "az")
+        if lang not in tongue.LANGS:
+            raise Refused("bad_request", "Belə dil yoxdur.")
+        # Azerbaijani numbers become words here; the phonemes in brackets keep their digits.
+        words = lambda t, code: "".join(p if p.startswith("[") and tongue.phones(p) else re.sub(r"^(\s*)(.*?)(\s*)$", lambda m: m[1] + numerals.spoken(m[2]) + m[3], p, flags=re.S) for p in re.split(r"(\[[A-Z0-2 ]+\])", t)) if code == "az" else numerals.turkish(t) if code == "tr" else t  # the voice reads the numbers of the other languages itself
+        said = [(words(t, code), code) for t, code in tongue.parts(" ".join(text[:LONGEST].split()), lang)]
+        if not said:
+            raise Refused("bad_request", "Oxunacaq mətn yoxdur.")
+        what = {"text": said[0][0], **({"lang": said[0][1]} if said[0][1] != "az" else {})} if len(said) == 1 else {"parts": said}
+        return self.order({**what, "voice": name, "metal": metal})
 
     def finish(self, raw, metal):
         """A sound made elsewhere (16 bit, 24000 a second) as a WAV file like our own: the same loudness and robotic effect."""

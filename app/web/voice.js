@@ -14,15 +14,16 @@ const V = window.aetherVoice = {
   get metal() { return saved.metal !== false; }, set metal(v) { saved.metal = !!v; save(); },
   get told() { return !!saved.told; }, set told(v) { saved.told = v; save(); },
   feels: [], // the voices whose sentences with a feeling ElevenLabs says (app/feeling.py)
+  lang: "az", // the language of the conversation (app/tongue.py)
   loading: false, listening: false, hearing: false, speaking: false, level: 0,
   get taking() { return !!take; }, // the person is saying something right now
   change() {}, heard() {}, problem() {}, unfelt() {}, held: () => false, // the chat puts its own here
 };
 
 /* ---------- speaking ---------- */
-const voices = () => (synth ? synth.getVoices().filter((v) => /^az/i.test(v.lang)) : []);
+const voices = (lang = "az") => (synth ? synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang)) : []);
 const plain = (s) => s.toLowerCase().replace(/ə/g, "e");
-const voice = () => { const all = voices(); return all.find((v) => plain(v.name).includes(plain(edgeName()))) || all[0]; };
+const voice = (lang = "az") => { const all = voices(lang); return all.find((v) => plain(v.name).includes(plain(edgeName()))) || all[0]; };
 const EDGE = ["Babək", "Banu"], edgeName = () => EDGE.includes(saved.name) ? saved.name : /^Etherial/.test(saved.name) ? "Banu" : "Babək";
 // The list of voices comes a moment after the page.
 const own = () => new Promise((done) => { if (!synth) return done(false); let n = 0; const look = () => { if (voices().length) done(true); else if (++n > (window.chrome?.webview ? 2 : 15)) done(false); else setTimeout(look, 120); }; look(); });
@@ -32,7 +33,7 @@ const far = {
   async ask(body) { const r = await fetch("/api/speaker", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), d = await r.json(); if (!r.ok) throw new Error(d.message); return d; },
   async wake() { try { const at = (await far.ask({})).at; if (!far.live.size) far.at = at; far.up = true; } catch { far.lost(); } return far.up; },
   lost() { far.up = false; const all = [...far.live.values()]; far.live.clear(); all.forEach((u) => u.onerror({ error: "lost" })); },
-  speak(u, text) { const id = far.id = Math.max(far.id + 1, Date.now()); far.live.set(id, u); far.asked = performance.now(); far.queue = (far.queue || Promise.resolve()).then(() => far.live.has(id) && far.ask({ id, text, name: edgeName() })).catch(far.lost); far.read(); },
+  speak(u, text, lang = V.lang) { const id = far.id = Math.max(far.id + 1, Date.now()); far.live.set(id, u); far.asked = performance.now(); far.queue = (far.queue || Promise.resolve()).then(() => far.live.has(id) && far.ask({ id, text, name: edgeName(), lang })).catch(far.lost); far.read(); },
   cancel() { if (!far.live.size) return; far.live.clear(); far.queue = (far.queue || Promise.resolve()).then(() => far.ask({ hush: true })).catch(() => {}); },
   async read() {
     if (far.reading) return; far.reading = true;
@@ -55,19 +56,19 @@ const near = {
   async look(wake) { try { const r = await near.ask({ wake }), d = r.ok ? await r.json() : { voices: [] }; near.names = d.voices; near.loads(!!d.loading); } catch { near.names = []; } return !!near.name; },
   // The model needs about half a minute after AETHER is opened: the page says so, or the silence looks like a fault.
   loads(on) { if (V.loading !== on) { V.loading = on; V.change(); } clearTimeout(near.wait); if (on) near.wait = setTimeout(() => near.look(), 1000); },
-  speak(u, text, mood = "") {
-    const job = { u, text, mood, name: near.name, metal: V.metal, stop: new AbortController() }; near.live.add(job);
+  speak(u, text, mood = "", lang = V.lang) {
+    const job = { u, text, mood, lang, name: near.name, metal: V.metal, stop: new AbortController() }; near.live.add(job);
     const sound = near.made.then(async () => {
       if (!near.live.has(job)) return null;
       near.ctx ||= new AudioContext(); if (near.ctx.state !== "running") await Promise.race([near.ctx.resume(), new Promise((r) => setTimeout(r, 900))]);
       if (near.ctx.state !== "running") throw new Error("still"); // the page may not sound before the first click
       if (job.mood) { // when it cannot, the voice of this computer says the same words
         try {
-          const r = await near.ask({ text: job.text, mood: job.mood, name: job.name, metal: job.metal }, job.stop.signal, "feeling"); if (!r.ok) { const d = await r.json(); throw Object.assign(new Error(d.message), { code: d.code || d.error }); }
+          const r = await near.ask({ text: seen(job.text), lang: job.lang, mood: job.mood, name: job.name, metal: job.metal }, job.stop.signal, "feeling"); if (!r.ok) { const d = await r.json(); throw Object.assign(new Error(d.message), { code: d.code || d.error }); }
           return await near.ctx.decodeAudioData(await r.arrayBuffer());
         } catch (e) { if (!near.live.has(job)) return null; V.unfelt(e.name === "Error" ? e.message : "Emosiyalı səs açılmadı.", e.code); }
       }
-      const r = await near.ask({ text: job.text, name: job.name, metal: job.metal }, job.stop.signal); if (!r.ok) throw new Error((await r.json()).code);
+      const r = await near.ask({ text: told(job.text), lang: job.lang, name: job.name, metal: job.metal }, job.stop.signal); if (!r.ok) throw new Error((await r.json()).code);
       return near.ctx.decodeAudioData(await r.arrayBuffer());
     });
     near.made = sound.catch(() => {});
@@ -83,13 +84,13 @@ const near = {
   async fail(job, e) {
     if (e.message !== "still") { if (await near.look()) near.names = []; }
     const up = await edge(); if (!waiting.includes(job.u)) return; // silenced meanwhile
-    if (!up || !byEdge(job.u, job.text)) { job.u.onerror({ error: "voice" }); return; }
+    if (!up || !byEdge(job.u, seen(job.text), job.lang)) { job.u.onerror({ error: "voice" }); return; }
     await new Promise((r) => { const wait = setInterval(() => { if (!waiting.includes(job.u)) { clearInterval(wait); r(); } }, 60); });
   },
   cancel() { for (const job of near.live) job.stop.abort(); near.live.clear(); try { near.src?.stop(); } catch { /* not started */ } near.stop?.(); },
 };
-const byEdge = (u, said) => {
-  const v = voice(); if (!v) { if (far.up) far.speak(u, said.slice(0, 2000)); return far.up; }
+const byEdge = (u, said, lang = V.lang) => {
+  const v = voice(lang); if (!v) { if (far.up) far.speak(u, said.slice(0, 2000), lang); return far.up; }
   const real = u.real = new SpeechSynthesisUtterance(said); real.voice = v; real.lang = v.lang; real.rate = 1.05; // `u` holds it: the browser forgets utterances nobody holds
   for (const on of ["onstart", "onboundary", "onend", "onerror"]) real[on] = (e) => u[on](e);
   synth.speak(real); return true;
@@ -109,36 +110,42 @@ const SOUNDS = window.aetherSayings || {}, small = (s) => s.replace(/[A-Z]/g, (c
 const ENDING = /^(l[aə]r)?([ıiuü]m([ıiuü]z)?|[ıiuü]n([ıiuü]z)?|s?[ıiuü])?(n?[ıiuü]n|n[ıiuü]|y[ıiuü]|n?d[aə]n?|[nytd]?[aə]|(y?l|ç)[aə]|d[aə]k[ıi]|l[ıiuü]q?|ç[ıiuü])?(d[ıiuü]r)?$/;
 const known = (word) => Object.hasOwn(SOUNDS, word) ? SOUNDS[word] : Object.hasOwn(SOUNDS, small(word)) ? SOUNDS[small(word)] : "";
 const sound = (word) => {
-  if (known(word)) return known(word);
+  if (known(word)) return shown(word, known(word));
   for (let n = word.length - 1; n > 1; n--) {
     const cut = /[-'’]/.test(word[n]) ? 1 : 0, stem = known(word.slice(0, n)), end = small(word.slice(n + cut));
-    if (stem && end && (cut ? /^\p{L}+$/u : ENDING).test(end) && (cut || n > 2)) return stem + end;
+    if (stem && end && (cut ? /^\p{L}+$/u : ENDING).test(end) && (cut || n > 2)) return stem[0] === "[" ? mark(word, stem + (/^[aeəıioöuü]/.test(end) ? "" : " ") + end) : stem + end;
   }
-  return word.includes("-") ? word.split("-").map((w) => known(w) || w).join("-") : word;
+  return word.includes("-") ? word.split("-").map((w) => shown(w, known(w)) || w).join("-") : word;
 };
+// `⟨bugları=[B AH1 G] ları⟩`, `⟨спасибо=ru⟩`: what is written, then how it is said, by its English phonemes or in its own language. Only the voices of
+// this computer can use it; the lips, Edge and ElevenLabs get the word itself.
+const mark = (word, how) => `⟨${word}=${how}⟩`, shown = (word, how) => how[0] === "[" ? mark(word, how) : how;
+const seen = (text) => text.replace(/⟨([^⟨⟩=]*)=[^⟨⟩]*⟩/g, "$1"), told = (text) => text.replace(/⟨([^⟨⟩=]*)=([^⟨⟩]*)⟩/g, (all, word, how) => how[0] === "[" ? how : `⟨${how}:${word}⟩`);
+const apart = (text, work) => text.split(/(⟨[^⟨⟩]*⟩)/).map((part) => part[0] === "⟨" ? part : work(part)).join("");
 // The voice of this computer says a hyphen aloud («tire»): a suffix is joined to its word, other parts are said apart.
 // Beside a digit it stays, app/numerals.py needs it there (14:30-da, 10-15).
 const unhyphen = (text) => text
   .replace(/(?<=\p{L})-(\p{Ll}+)(?![\p{L}\p{N}-])/gu, (all, end) => ENDING.test(end) ? end : all)
   .replace(/(?<=\p{L})-(?=\p{L})/gu, " ")
   .replace(/(?<=[^\s\d])\s+[-–—]\s+(?=[^\s\d])/gu, ", ").replace(/(?<=\p{L})[–—](?=\p{L})/gu, ", ");
-V.sound = (text) => unhyphen(text.replace(/[\u2010\u2011]/g, "-").replace(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu, sound));
-let buffer = "", mood = "", waiting = [];
+V.sound = (text, lang = V.lang) => lang !== "az" ? text : apart(apart(text, (t) => t.replace(/[\u2010\u2011]/g, "-").replace(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu, sound)), unhyphen);
+V.given = told; // what the voice of this computer is asked to say
+let buffer = "", mood = "", tongue = "", waiting = [];
 const feels = () => V.feels.includes(near.name.split(" ")[0]);
-const utter = (text, mood = "") => {
-  const said = V.sound(text.replace(/[*_`#|<>~]+/g, " ").replace(/https?:\/\/\S+/g, "keçid").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim());
+const utter = (text, mood = "", lang = tongue || V.lang) => {
+  const said = V.sound(text.replace(/[*_`#|<>~]+/g, " ").replace(/https?:\/\/\S+/g, "keçid").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim(), lang), lips = seen(said);
   if (!/[\p{L}\p{N}]/u.test(said)) return;
-  const local = !!near.name; if (!local && !voice() && !far.up) return;
-  const u = {}; waiting.push(u); V.speaking = true; let words = false;
+  const local = !!near.name; if (!local && !voice(lang) && !far.up) return;
+  const u = {}; waiting.push(u); // with a feeling only in Azerbaijani: the voice of ElevenLabs was made from an Azerbaijani sample V.speaking = true; let words = false;
   const over = () => { if (!waiting.includes(u)) return; waiting = waiting.filter((x) => x !== u); if (!waiting.length) { V.speaking = false; H.say(""); quiet = performance.now(); V.change(); } };
   u.onstart = (e) => {
-    if (e?.seconds) { words = true; H.say(said, Math.max(20, (e.seconds - 0.25) * 1000 / said.length)); } // the length of the sound is known
-    else setTimeout(() => { if (!words && waiting[0] === u) H.say(said, 66); }, u.real ? 350 : 900);
+    if (e?.seconds) { words = true; H.say(lips, Math.max(20, (e.seconds - 0.25) * 1000 / lips.length)); } // the length of the sound is known
+    else setTimeout(() => { if (!words && waiting[0] === u) H.say(lips, 66); }, u.real ? 350 : 900);
     V.change();
   };
-  u.onboundary = (e) => { if (e.name && e.name !== "word") return; words = true; const word = said.slice(e.charIndex).match(/^[^\s]+/); if (word) H.say(word[0], 58); };
+  u.onboundary = (e) => { if (e.name && e.name !== "word") return; words = true; const word = lips.slice(e.charIndex).match(/^[^\s]+/); if (word) H.say(word[0], 58); };
   u.onend = over; u.onerror = (e) => { if (!["interrupted", "canceled"].includes(e.error)) V.problem("speak"); over(); };
-  if (local) near.speak(u, said, feels() ? mood : ""); else byEdge(u, said);
+  if (local) near.speak(u, said, feels() && lang === "az" ? mood : "", lang); else byEdge(u, lips, lang);
 };
 // Text arrives in pieces; every finished sentence is said at once.
 const cut = () => {
@@ -150,13 +157,14 @@ const cut = () => {
   while ((m = /^[\s\S]*?(?:[.!?…](?=\s)|\n)/.exec(buffer))) { buffer = buffer.slice(m[0].length); utter(m[0]); }
 };
 // `⟦qorxu⟧ … ⟦/⟧` says with what feeling the words between are said (app/chat.py).
-V.speak = (piece) => {
-  buffer += piece; let m;
+// `lang`: only when it is not the language of the conversation, as the program's own Azerbaijani words.
+V.speak = (piece, lang = "") => {
+  tongue = lang;   buffer += piece; let m;
   while ((m = /⟦([^⟦⟧]*)⟧/.exec(buffer))) { const rest = buffer.slice(m.index + m[0].length); buffer = buffer.slice(0, m.index); cut(); utter(buffer, mood); buffer = rest; mood = m[1] === "/" ? "" : m[1]; }
   cut();
 };
-V.flush = () => { utter(buffer, mood); buffer = mood = ""; };
-V.hush = () => { buffer = mood = ""; waiting = []; V.speaking = false; synth?.cancel(); far.cancel(); near.cancel(); H.say(""); };
+V.flush = () => { utter(buffer, mood); buffer = mood = tongue = ""; };
+V.hush = () => { buffer = mood = tongue = ""; waiting = []; V.speaking = false; synth?.cancel(); far.cancel(); near.cancel(); H.say(""); };
 addEventListener("pagehide", () => { synth?.cancel(); if (far.live.size) fetch("/api/speaker", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: '{"hush":true}' }).catch(() => {}); });
 
 /* ---------- listening ---------- */

@@ -13,7 +13,7 @@ from agentapi import SECRET, Refused
 
 NOTES, LONG, TALK = 100, 300, 24  # how many notes, characters of one, lines of the last conversation
 LESSONS, ANSWER = 300, 900  # how many answers the person has taught, characters of one
-EMPTY = {"next": 1, "notes": [], "talk": [], "talked": 0, "own": True, "met": 0, "told": {}, "brain": "", "lessons": [], "brief": "", "ahead": [], "net": True}
+EMPTY = {"next": 1, "notes": [], "talk": [], "talked": 0, "own": True, "met": 0, "told": {}, "brain": "", "lessons": [], "brief": "", "ahead": [], "net": True, "lang": "az"}
 MONTHS = "yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr".split()
 
 
@@ -174,7 +174,7 @@ class Memory:
 
     def view(self):
         with self.lock:
-            return {"notes": [dict(n) for n in reversed(self.data["notes"])], "talk": len(self.data["talk"]), "talked": self.data["talked"], "own": self.data["own"], "net": self.data["net"],
+            return {"notes": [dict(n) for n in reversed(self.data["notes"])], "talk": len(self.data["talk"]), "talked": self.data["talked"], "own": self.data["own"], "net": self.data["net"], "lang": self.data["lang"],
                     "lessons": [dict(n) for n in reversed(self.data["lessons"])]}
 
     # ---------- the last conversation ----------

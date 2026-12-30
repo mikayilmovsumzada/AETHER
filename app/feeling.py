@@ -18,6 +18,7 @@ import wave
 from pathlib import Path
 
 import ready
+from tongue import LANGS
 from agentapi import SECRET, Refused
 
 HOME = Path.home() / ".aether" / "voice"
@@ -260,6 +261,7 @@ class Feeling:
         family = name.split()[0] if isinstance(name, str) and name.strip() else "Etherion"
         if not isinstance(text, str) or not text.strip() or mood not in MOODS:
             raise Refused("bad_request", "Oxunacaq mətn yoxdur.")
+        lang = body.get("lang", "az") if body.get("lang", "az") in LANGS else "az"
         text = " ".join(re.sub(r"[\[\]]", " ", text).split())  # brackets are orders to this voice
         if len(text) > LONGEST:
             raise Refused("too_long", "Emosiyalı mətn çox uzundur.")
@@ -284,13 +286,13 @@ class Feeling:
             if self.used + len(said) > DAY:
                 raise Refused("day", "Emosiyalı səsin bugünkü həddi doldu, qalanını lokal səs deyir.")
             self.used += len(said)
-        return self.dress(self.fetch(key, voice, said, family), metal)
+        return self.dress(self.fetch(key, voice, said, family, lang), metal)
 
-    def fetch(self, key, voice, said, family):
+    def fetch(self, key, voice, said, family, lang="az"):
         """The sound of one passage from ElevenLabs."""
         try:
             made = self.ask(URL, {"xi-api-key": key, "Content-Type": "application/json", "Accept": "*/*"},
-                            json.dumps({"inputs": [{"text": said, "voice_id": voice}], "model_id": MODEL, "language_code": "az"}).encode())
+                            json.dumps({"inputs": [{"text": said, "voice_id": voice}], "model_id": MODEL, "language_code": lang}).encode())
         except urllib.error.HTTPError as e:
             e.close()
             if e.code in (401, 402, 403):

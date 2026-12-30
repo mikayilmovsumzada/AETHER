@@ -27,6 +27,9 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   yaxınlaşan tarix (14, 7, 3, 1, 0 gün), 6 saatdan sonra salam. `Chat.wonder` hadisəni modelə verir, o vaxt model yalnız baxa bilər, heç nə açmır,
   kart qoymur. Səhifə öndə deyilsə, istifadəçi yazır və ya danışırsa, gözləyir. Gündə ən çox 14 dəfə, sonra hazır cümlə deyilir. Test: `app.test_memory`.
   Sınaq üçün `AETHER_DATA` başqa məlumat qovluğu göstərir.
+- `warm.py` — lokal beyin üçün əllə yazılmış zarafatlar, təsəlli, «necəsən?», təşəkkür və sağollaşma: proqram özü deyir, hər dəfə başqa sözlərlə. Təhlükə sözlərində 112 deyilir. Test: `app.test_warm`.
+- `tongue.py` — dillər. «Səs» menyusunda «Danışıq dili» (Azərbaycan, ingilis, türk, rus, alman, fransız, ispan), sözlə də olur: «ingiliscə danış». Beyin, səs və mikrofon həmin dilə keçir, ekrandakı düymələr Azərbaycan dilində qalır. Azərbaycan cümləsindəki xarici söz öz dilində səslənir: ingilis sözü fonemlərlə (`oxunus.txt`, `bug = [B AH1 G]`), rus, alman, fransız və ispan sözü ayrıca hazırlanıb cümləyə qoşulur. Yalnız Etherion və Etherial-da: Edge səsləri sözü özü bildiyi kimi oxuyur.
+  Səs verilən nümunə kimi danışır, ona görə hər dilin öz nümunəsi var: `~/.aether/voice/voices/<dil>/Etherion 1.0.pt` və `Etherial 1.0.pt`. Yoxdursa, səs azərbaycanca nümunə ilə, ləhcəli danışır. Yenisi: `mouth_worker.py <qovluq> make "Etherion 1.0" "male, middle-aged, very low pitch" 1 ru`. Hisslə oxunuş (ElevenLabs) yalnız Azərbaycan dilindədir.
 - `folder.py` — «media qovluğunu aç»: qovluğu adının bir hissəsi və ya hərf səhvi ilə də proqram tapır, modeldən soruşulmur. Eyni cür bir neçəsi varsa, siyahısı deyilir. Test: `app.test_folder`.
 - `player.py`, `web/player.html` — media pleyer. `/o/<fayl>` pəncərə kimi açılanda (`Sec-Fetch-Dest: document`) video, səs və şəkil üçün faylın
   özü yox, bu səhifə gəlir, fayl isə onun içindən eyni ünvandan istənir. Səbəb: fayllar `sandbox` ilə göndərilir, orada brauzerin öz pleyerinin

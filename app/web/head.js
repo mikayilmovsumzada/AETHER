@@ -138,7 +138,8 @@ const mouse = new T.Vector2(), ray = new T.Vector3(), aim = new T.Vector3(), eye
 addEventListener("pointermove", (e) => { mouse.set(e.clientX, e.clientY); gone = 0; }, { passive: true, capture: true });
 document.documentElement.addEventListener("pointerleave", () => { gone = 1e9; });
 // The word that is being said: every letter opens the mouth as much as it does in Azerbaijani.
-const OPEN = { a: 1, "ə": 0.95, e: 0.7, o: 0.8, "ö": 0.72, i: 0.42, "ı": 0.42, u: 0.4, "ü": 0.38, m: 0, b: 0, p: 0, f: 0.08, v: 0.1 };
+const OPEN = { a: 1, "ə": 0.95, e: 0.7, o: 0.8, "ö": 0.72, i: 0.42, "ı": 0.42, u: 0.4, "ü": 0.38, m: 0, b: 0, p: 0, f: 0.08, v: 0.1, "ä": 0.95, "é": 0.7, "è": 0.7, "ê": 0.7, "à": 1, "á": 1, "í": 0.42, "ó": 0.8, "ú": 0.4,
+  "а": 1, "я": 1, "е": 0.7, "э": 0.7, "ё": 0.8, "о": 0.8, "и": 0.42, "ы": 0.42, "у": 0.4, "ю": 0.4, "м": 0, "б": 0, "п": 0, "ф": 0.08, "в": 0.1 };
 let word = "", began = 0, pace = 62;
 const spoken = (now) => { const k = Math.floor((now - began) / pace); return k >= 0 && k < word.length ? OPEN[word[k]] ?? 0.22 : 0; };
 // Where the eyes should go, in the head's own directions: a point under the cursor, a little in front of the face.

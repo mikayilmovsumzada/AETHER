@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from agentapi import Refused
+from tongue import LANGS
 
 IDLE = 300  # seconds of silence after which Edge is closed
 START = 12  # seconds to wait for Edge and its list of voices
@@ -24,12 +25,12 @@ PAGE = """<!doctype html><html lang="az"><meta charset="utf-8"><title>AETHER</ti
 const api = async (path, body) => { const r = await fetch("/api/" + path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw 0; return r.json(); };
 const tell = (o) => { sent = sent.then(() => api("speaker", { tell: o })).catch(() => {}); };
 const plain = (s) => s.toLowerCase().replace(/\\u0259/g, "e"); let sent = Promise.resolve(), line = [], now = null;
-const voices = () => speechSynthesis.getVoices().filter((v) => /^az/i.test(v.lang));
+const voices = (lang = "az") => speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang));
 // One after another. The voice comes from the internet, so an utterance that failed before its first word is tried again.
 const next = () => {
   if (now || !line.length) return; const j = now = line.shift(); let begun = false, u = null, watch = 0;
   const over = (ev, why = "") => { clearTimeout(watch); if (now !== j) return; now = null; if (ev === "error" && !begun && (j.tries = (j.tries || 0) + 1) < 3) { line.unshift(j); setTimeout(next, 250); return; } tell({ id: j.id, ev, why }); next(); };
-  const all = voices(), v = all.find((x) => plain(x.name).includes(plain(j.name))) || all[0]; if (!v) return over("error", "no voice");
+  const all = voices(j.lang), v = all.find((x) => plain(x.name).includes(plain(j.name))) || all[0]; if (!v) return over("error", "no voice");
   u = j.u = new SpeechSynthesisUtterance(j.text); u.voice = v; u.lang = v.lang; u.rate = 1.05;
   u.onstart = () => { clearTimeout(watch); if (now === j && !j.told) { j.told = true; tell({ id: j.id, ev: "start" }); } };
   u.onboundary = (e) => { if (now !== j || e.name && e.name !== "word") return; begun = true; tell({ id: j.id, ev: "word", at: e.charIndex }); };
@@ -87,7 +88,7 @@ class Speaker:
         with self.news:
             if not self.ready or not self.alive():
                 raise Refused("no_voice", "Azərbaycan səsi bağlıdır.")
-            self.put({"id": number, "text": text, "name": name})
+            self.put({"id": number, "text": text, "name": name, **({"lang": body["lang"]} if body.get("lang") in LANGS else {})})
         return {"ok": True}
 
     def hush(self):

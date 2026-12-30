@@ -117,13 +117,13 @@ const event = (e, live) => {
   else if (e.type === "do") { if (here) act(e); }
   else if (e.type === "task") { card(e); over(); if (live) open(true); }
   else if (e.type === "settled") { cards.get(e.task)?.replaceChildren(el("small", e.bad ? "bad" : "", e.text)); if (live) window.aetherAgents?.wake(); } // the head starts to think
-  else if (e.type === "news") { line("note", e.text); if (live && document.hidden) missed = true; if (live && !document.hidden) { open(true); if (V.on || V.listening) { V.speak(e.text); V.flush(); } } }
+  else if (e.type === "news") { line("note", e.text); if (live && document.hidden) missed = true; if (live && !document.hidden) { open(true); if (V.on || V.listening) { V.speak(e.text, "az"); V.flush(); } } } // the program's own words are Azerbaijani
   else if (e.type === "own") { over(); line("said own", e.text); if (live) aside(e); }
   else if (e.type === "brief") { over(); brief(e); }
   else if (e.type === "sources") { sources(e); }
   else if (e.type === "memory") { over(); kept(e); }
   else if (e.type === "wiped") { log.replaceChildren(); over(); past.hidden = true; open(false); }
-  else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message); V.flush(); } }
+  else if (e.type === "error") { line("bad", e.message); if (here && aloud) { V.speak(e.message, "az"); V.flush(); } }
   else if (e.type === "end") { if (here && aloud) V.flush(); const p = bubble || [...log.querySelectorAll(".said:not(.own)")].pop(); over(); if (live && learns && wish && !e.stopped && p) teach(p, wish); if (here) mine = false; }
 };
 
@@ -136,7 +136,7 @@ const poll = async () => {
   try {
     // `here`: somebody is looking, and is not in the middle of saying or writing something.
     const here = !document.hidden && !V.taking && !V.hearing && !V.speaking && !U.input.value;
-    const got = await api("chat?after=" + after + (here ? "&here=1" : "")), live = !first; failed = 0; learns = got.learns;
+    const got = await api("chat?after=" + after + (here ? "&here=1" : "")), live = !first; failed = 0; learns = got.learns; V.lang = got.lang || "az";
     if (got.last < after) { after = 0; log.replaceChildren(); first = true; soon(0); return; } // the server started anew
     for (const e of got.events) { after = e.seq; event(e, live); }
     if (first) { first = false; for (const [id, foot] of cards) if (id !== got.task && foot.querySelector("button")) foot.replaceChildren(el("small", "", "Artıq gözləmir.")); past.hidden = !log.childElementCount; }
@@ -177,8 +177,8 @@ loud.onclick = () => speaker(!V.on);
 // Which voice speaks. A chosen one says its name at once.
 const menu = el("div", "panel ui"); menu.id = "voices"; menu.hidden = true; menu.setAttribute("role", "dialog"); menu.setAttribute("aria-label", "Səs"); document.body.append(menu);
 const shutMenu = (back) => { if (menu.hidden) return; menu.hidden = true; pick.setAttribute("aria-expanded", "false"); if (back) pick.focus(); };
-const HELLO = { Etherion: "Salam, mən Etherion.", Etherial: "Salam, mən Etherial.", Babək: "Salam, mən Babək.", Banu: "Salam, mən Banu." };
-const hello = async () => { V.hush(); if (await V.ready()) { V.speak(HELLO[V.name.split(" ")[0]] || "Salam."); V.flush(); } else edge(); };
+const HELLO = { az: "Salam, mən ", en: "Hello, I am ", tr: "Merhaba, ben ", ru: "Здравствуйте, я ", de: "Hallo, ich bin ", fr: "Bonjour, je suis ", es: "Hola, soy " };
+const hello = async () => { V.hush(); if (await V.ready()) { V.speak((HELLO[V.lang] || HELLO.az) + V.name.split(" ")[0] + "."); V.flush(); } else edge(); };
 // Sentences with a feeling: ElevenLabs says them with the person's own key, which the server locks away and never gives back.
 let felt = {}, why = "";
 const feeling = async (body = {}) => { felt = await api("feeling", body); V.feels = felt.voices.filter((f) => felt.on || felt.ready.kept[f]); why = ""; };
@@ -224,6 +224,13 @@ const drawFeeling = () => {
 const drawMenu = async () => {
   await feeling().catch(() => {});
   const all = await V.voices(), near = all.some((v) => v.own); menu.replaceChildren(el("b", "title", "Səs"));
+  // The language in which it speaks and hears; the words on the screen stay Azerbaijani.
+  await window.aetherMemory?.ask().then((got) => {
+    const row = el("label", "lang"), which = el("select"); V.lang = got.lang;
+    for (const l of got.langs) { const o = el("option", "", l.name); o.value = l.id; o.selected = l.id === got.lang; which.append(o); }
+    which.onchange = async () => { const was = V.lang; which.disabled = true; try { V.lang = (await window.aetherMemory.ask({ lang: which.value })).lang; hello(); } catch (e) { which.value = was; note(e.message); } which.disabled = false; which.focus(); };
+    row.append(el("span", "", "Danışıq dili"), which); menu.append(row);
+  }).catch(() => {});
   all.forEach((v) => {
     const b = el("button", "folder"), what = /^Etheri(on|al)/.exec(v.name); b.type = "button"; b.setAttribute("aria-pressed", v.on);
     b.append(el("b", "", v.name), el("small", "", (what ? (what[1] === "on" ? "kişi" : "qadın") : v.name === "Banu" ? "qadın" : v.name === "Babək" ? "kişi" : "") + (v.own ? ", bu kompüterdə" : ", Microsoft Edge, internetlə")));
@@ -254,8 +261,8 @@ const ear = () => api("ear", {}).then((r) => { if (r.cold) loading = performance
 mic.addEventListener("pointerenter", ear); mic.addEventListener("focus", ear);
 V.held = () => busy; V.change = (why) => { if (why) note(why); face(); };
 V.problem = () => { note("Səsi oxumaq alınmadı. Cavab yuxarıda yazılıb."); };
-const ENOUGH = /^(dayan|besdi|besdir|sus|stop|mikrofonu sondur|sagol besdir)$/;
-V.heard = (text) => { if (ENOUGH.test(window.aetherCommands.fold(text).replace(/[^a-z ]/g, "").trim())) { V.hush(); V.listen(false); return; } U.submit(text, true); };
+const ENOUGH = /^(dayan|besdi|besdir|sus|stop|mikrofonu sondur|sagol besdir|enough|be quiet|dur|yeter|стоп|хватит|замолчи|genug|arrete|ça suffit|basta|para)$/;
+V.heard = (text) => { if (ENOUGH.test(window.aetherCommands.fold(text).replace(/[^\p{L} ]/gu, "").trim())) { V.hush(); V.listen(false); return; } U.submit(text, true); };
 setInterval(() => { if (V.listening) mic.style.setProperty("--level", V.level.toFixed(2)); }, 90);
 
 /* ---------- the command line hands over what it does not do itself ---------- */
@@ -267,7 +274,7 @@ let replies = 0;
 const reply = async (text) => {
   if (!text || busy || !(V.on || V.listening)) return;
   const n = ++replies; V.hush();
-  if (await V.ready() && n === replies && !busy) { V.speak(text); V.flush(); }
+  if (await V.ready() && n === replies && !busy) { V.speak(text, "az"); V.flush(); }
 };
 window.aetherChat = { send, stop, quiet, get busy() { return busy; }, reply };
 past.onclick = () => open(box.hidden); shut.onclick = () => open(false);

@@ -10,7 +10,7 @@ from pathlib import Path
 
 # feeling, when it fits (a pattern on the person's words in plain letters; "" is any time), sentences. The first ones are made first.
 PHRASES = (
-    ("mehriban", r"rehmete getdi|vefat etdi|itirdim", ("Başınız sağ olsun. Bu ağrını sözlə yüngülləşdirmək olmur, amma yanınızdayam.", "Çox üzüldüm. Allah səbir versin, tək deyilsiniz.", "Başınız sağ olsun. İstəsəniz, onun haqqında danışın, dinləyirəm.")),
+    ("mehriban", r"rehmete getdi|vefat etdi|(?:atam|anam|nenem|babam|qardas|baci|dost|ovlad|oglum|qizim)\w* (?:\w+ )?itirdim", ("Başınız sağ olsun. Bu ağrını sözlə yüngülləşdirmək olmur, amma yanınızdayam.", "Çox üzüldüm. Allah səbir versin, tək deyilsiniz.", "Başınız sağ olsun. İstəsəniz, onun haqqında danışın, dinləyirəm.")),
     ("mehriban", r"xesteyem|xestelenmisem", ("Eh, keçmiş olsun. Bu gün özünüzü yormayın.", "Tez sağalın! Su için, bir az da uzanın.", "Keçmiş olsun, sizdən nigaran qaldım.", "Canınız sağ olsun, işlər gözləyər. İndi əsas sizsiniz.")),
     ("mehriban", r"yorulmusam|yoruldum", ("Çox çalışmısınız, indi bir az nəfəs alın.", "Yorulmaq haqqınızdır. Gəlin bir az yavaşlayaq.", "Bu gün əlinizdən gələni etmisiniz, qalanı gözləyər.", "Eh, ağır gün olub. Bir çay süzün, bir az dincəlin.", "Özünüzə bir az vaxt verin, bunu haqq etmisiniz.")),
     ("mehriban", r"kesildim|uduzdum|uduzmusam|alinmadi", ("Heyif, amma bir uğursuzluq hər şey demək deyil.", "Bilirəm, ağırdır. Gəlin birlikdə yenidən cəhd edək.", "Bu dəfə olmadı, növbəti dəfə olar. Mən sizə inanıram.", "Çox çalışmışdınız, bilirəm. Bu, sizin dəyərinizi azaltmır.", "Heyif, çox heyif. Gəlin baxaq, harada düzəltmək olar.")),

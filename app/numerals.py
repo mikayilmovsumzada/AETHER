@@ -98,3 +98,39 @@ def spoken(text):
     for mark, word in (("%", "faiz"), ("&", "və"), ("+", "üstəgəl"), ("=", "bərabərdir"), ("№", "nömrə")):
         text = re.sub(rf"\s*{re.escape(mark)}\s*", f" {word} ", text)
     return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+# ---------- Turkish: the voice said «kütsüm» for 30 ----------
+TR_ONES = "sıfır bir iki üç dört beş altı yedi sekiz dokuz".split()
+TR_TENS = " on yirmi otuz kırk elli altmış yetmiş seksen doksan".split(" ")
+TR_ORDER = {"bir": "birinci", "iki": "ikinci", "üç": "üçüncü", "dört": "dördüncü", "beş": "beşinci", "altı": "altıncı", "yedi": "yedinci", "sekiz": "sekizinci", "dokuz": "dokuzuncu", "on": "onuncu", "yirmi": "yirminci", "otuz": "otuzuncu", "kırk": "kırkıncı",
+            "elli": "ellinci", "altmış": "altmışıncı", "yetmiş": "yetmişinci", "seksen": "sekseninci", "doksan": "doksanıncı", "yüz": "yüzüncü", "bin": "bininci", "sıfır": "sıfırıncı"}
+TR_MONTHS = "ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık".split()
+
+
+def tr_number(digits):
+    n = int(digits)
+    if len(digits) > 12 or len(digits) > 1 and digits[0] == "0":
+        return " ".join(TR_ONES[int(d)] for d in digits)
+    out = []
+    for size, name in ((10**9, "milyar"), (10**6, "milyon"), (1000, "bin"), (1, "")):
+        k, n = divmod(n, size)
+        if k:
+            hundred, rest = divmod(k, 100)
+            words = ([TR_ONES[hundred]] if hundred > 1 else []) + (["yüz"] if hundred else []) + ([TR_TENS[rest // 10]] if rest > 9 else []) + ([TR_ONES[rest % 10]] if rest % 10 else [])
+            out += ([] if name == "bin" and k == 1 else words) + [name]
+    return " ".join(w for w in out if w) or TR_ONES[0]
+
+
+def turkish(text):
+    text = re.sub(r"(?<=[0-9])\.(?=[0-9]{3}(?![0-9]))", "", text) if not re.search(r"[0-9]\.[0-9]{1,2}\.[0-9]", text) else text
+    text = re.sub(r"\b([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})\b", lambda m: f"{m[1]} {TR_MONTHS[int(m[2]) - 1]} {m[3]}" if 0 < int(m[2]) < 13 else m[0], text)
+    text = re.sub(r"%\s?(?=[0-9])", "yüzde ", text)
+    text = re.sub(r"([0-9]+)\s?%", r"yüzde \1", text)
+    text = re.sub(r"\b([0-9]{1,2}):([0-9]{2})\b", lambda m: tr_number(str(int(m[1]))) + ("" if m[2] == "00" else " " + tr_number(m[2])), text)
+    text = re.sub(r"([0-9]+),([0-9]+)", lambda m: f"{tr_number(m[1])} virgül {tr_number(m[2])}", text)
+    text = re.sub(r"([0-9]+)(?:\.(?=\s+[a-zçğıöşü])|['’]?[ıiuü]?nc[ıiuü]\b)", lambda m: re.sub(r"\w+$", lambda w: TR_ORDER.get(w[0], w[0]), tr_number(m[1])), text)
+    text = re.sub(r"(?<=[^\W\d_])(?=[0-9])|(?<=[0-9])(?=[^\W\d_])", " ", text)
+    text = re.sub(r"(?<=[0-9])\.(?=[0-9])", " nokta ", text)
+    text = re.sub(r"[0-9]+", lambda m: tr_number(m[0]), text)
+    return re.sub(r"(?<=[^\W\d_])['’](?=[^\W\d_])", "", text)  # «otuz'da» is one word aloud

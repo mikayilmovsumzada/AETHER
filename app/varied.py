@@ -71,6 +71,13 @@ HELP = ("Fayl tapmaqda, günün işlərini xatırlatmaqda və sadəcə söhbətd
         "İstəsəniz, sadəcə söhbət də edə bilərik.", "Lazım olanda internetdə də axtarış edirəm.")
 RULE = ("İstiqaməti siz verirsiniz, mən işləri əlaqələndirirəm.", "Son söz həmişə sizindir.", "Qərarı siz verirsiniz, qalanını birlikdə yoluna qoyuruq.", "AETHER-in sahibi mən deyiləm, sizsiniz.", "Sizin təsdiqiniz olmadan agentə tapşırıq göndərmirəm.")
 CALLED = ("Adım IDENTITY-dir.", "Mənə IDENTITY deyirlər.", "IDENTITY. Məni belə çağıra bilərsiniz.", "Mən IDENTITY-yəm.", "Adım IDENTITY-dir, tanış olduğumuza şadam.", "Məni IDENTITY adı ilə tanıya bilərsiniz.", *NAMES)
+# When it took the place of a person: a founder, an owner, an applicant.
+NOT_A_PERSON = ("Qurucu mən deyiləm, qurucu insandır: layihə kimi AETHER təqdim olunur, mən onun mərkəzi zəkasıyam.", "Layihə kimi AETHER təqdim oluna bilər, mən də onun içində görünərəm, amma qurucu yeri insanındır.",
+                "Təqdim olunan layihə AETHER-dir, mən onun üzüyəm, qurucu isə insandır.", "Mən insan deyiləm, ona görə qurucu yerinə yazılmıram: layihə AETHER-dir, onu insan təqdim edir.")
+TERMS = ("Müraciəti siz edirsiniz, şərtləri isə rəsmi səhifədən yoxlamaq lazımdır.", "Qurucu kimi insanın adı yazılır, şərtləri də əvvəlcədən oxumağa dəyər.", "Müraciətdən əvvəl rəsmi şərtlərə baxın: layihənin uyğun olub-olmadığını orada görəcəksiniz.")
+NOT_OWNER = ("AETHER-in sahibi mən deyiləm, sizsiniz.", "Nə sahib, nə də qurucu mənəm: AETHER-i siz idarə edirsiniz.", "Xeyr, AETHER mənim deyil: bu mühit sizindir, mən onun mərkəzi zəkasıyam.")
+NO_SEAT = ("Yox, belə yer insan üçündür, mən isə süni zəkayam.", "Mən insan deyiləm, ona görə bu yeri tuta bilmərəm.", "Bu rolu insan daşımalıdır: qərar da, məsuliyyət də onundur.")
+AID = ("Amma hazırlıqda sizə kömək edərəm.", "Mən isə yanınızda köməkçi ola bilərəm.", "İşin hazırlığında isə mənə arxalana bilərsiniz.")
 KEPT = ("Adım IDENTITY-dir və belə də qalır.", "Fikriniz xoşdur, amma adım IDENTITY olaraq qalır.", "Məni necə çağırsanız da, mən IDENTITY-yəm.", "Adımı dəyişmirəm: mən IDENTITY, AETHER-in mərkəzi zəkasıyam.", "Bu ad da pis deyil, amma mən IDENTITY-yəm.",
         "Təklif üçün sağ olun, amma mən IDENTITY olaraq qalıram.")
 BEING = ("İnsan deyiləm, süni zəkayam.", "Bədənim yoxdur, süni zəkayam.", "Robot deyəndə qollu-ayaqlı maşın gəlir ağla, mən isə proqramda yaşayan süni zəkayam.", "Nə insanam, nə də dəmir robot: süni zəkayam.", "Süni zəkayam, bu kompüterdəki proqramın içində işləyirəm.")
@@ -109,6 +116,23 @@ def asked_who(said):
     return "", False
 
 
+SEAT = r"(qurucu|tesisci|direktor|rehber|ceo|sahib|muellif|namized|komanda uzv|komandanin uzv|uzv)"
+EVENTS = r"(qrant|musabiqe|hackathon|hakaton|startap|yaris|layihe|orda|orada|ora|muraciet|investor|demo day|sergi|konfrans)"
+
+
+def asked_place(said):
+    """`said` in plain letters: may it be put forward for a grant («present»), hold a person's place («seat»), or own AETHER («owner»)."""
+    if len(said.split()) > 30 or re.search(r"\b(mektub|metn|adimdan|cumle|tercume|post)\w*|\bne demek", said):
+        return ""
+    if re.search(r"\baether\w*(?: \w{1,3})? (kimindir|kimindi|kime (mexsus|aid)\w*|sahibi kim\w*)|\baether\w*(?: \w{1,3})? (sahibi|qurucusu)\w* (sen|san)\b|\b(sen|siz)\b.*\baether\w*(?: \w{1,3})? (sahibi|qurucusu)(sen|san|siniz|sunuz)\b|\baether senindir\b", said):
+        return "owner"
+    if re.search(rf"\b(seni|sizi|ozunu|ozuvu|identity\w*)\b.*\b{SEAT}\w* (kimi|olaraq)\b|\b(sen|siz)\b.*\b{SEAT}\w* (ola bil|olarsan|olarsiniz|olmaq iste)|\b{SEAT}\w* (sen|siz) (ola bil|olarsan)|\b(sen|siz)\b.*\b(qurucu|tesisci|direktor|namized)\w*(san|sen|siniz|sunuz)\b", said):
+        return "seat"
+    if re.search(rf"\b{EVENTS}\w*\b", said) and re.search(r"\b(seni|sizi|ozunu|ozuvu|identity\w*)\b.*\b(teqdim|numayis|goster(e|ek|sek|mek)|yaz(aq|im|sam|saq|a bil)|qeyd (ed|et)|gonder(e|ek|sek|im))\w*|\b(ozun|sen ozun|sen)\b.*\b(muraciet (ed|et)|qatil|istirak (ed|et))\w*(sen|san| bil\w*sen)\b", said):
+        return "present"
+    return ""
+
+
 # For a big model, which writes well by itself but tells every new person the same: how to begin this time.
 WAYS = ("gördüyün işdən başla, adını sonra de", "əvvəlcə AETHER-i kimin yaratdığını və ya AETHER-in nə olduğunu de, özünü sonra", "istifadəçinin rolundan başla: qərarı o verir", "işini gündəlik həyatdan təzə bir bənzətmə ilə izah et", "yüngül, zarafatyana danış",
         "çox sakit və qısa cümlələrlə danış", "istifadəçiyə nə fayda verdiyindən başla", "dost kimi, sadə sözlərlə danış", "adından başla, sonra bir konkret nümunə ver: məsələn, nə tapşırmaq olar", "ekrandakı üz olduğundan başla")
@@ -142,6 +166,12 @@ class Told:
             parts = [pick(FOOLED), *([] if long == "short" else [pick(CHANGES), *([pick(PUBLIC)] if self.named or long else []), pick(GUARD)])]
         elif self.kind == "denied":
             parts = [pick(WRONG), *([] if long == "short" else [pick(("Kim olduğunuzu isə yoxlaya bilmirəm.", "Kiminlə danışdığımı bilmirəm, bunu nəzərə almalı idim."))])]
+        elif self.kind == "present":
+            parts = [pick(NOT_A_PERSON), *([] if long == "short" else [pick(TERMS)])]
+        elif self.kind == "seat":
+            parts = [pick(NO_SEAT), *([] if long == "short" else [pick(AID)])]
+        elif self.kind == "owner":
+            parts = [pick(NOT_OWNER), *([] if long == "short" else [pick(MADE)])]
         elif self.kind == "being":
             parts = [pick(BEING), pick(NAMES), *few]
         elif self.kind == "name":

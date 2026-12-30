@@ -418,6 +418,7 @@ def make(port=PORT, journal=None, agents=None, nexus=None, files=None, audit=Non
     server.chat = chat.Chat(chat.Tools(server, PLAIN, inside), brain, memory.Memory((Path(journal).parent if journal else build.DATA) / "memory.json"))
     server.chat.watch = watch.Watch(server.chat, server)
     server.ear = ear.Ear(lambda: [c["name"] for c in server.agents.mine()] + [g["name"] for g in server.map.groups])
+    server.ear.lang = lambda: server.chat.lang
     server.mouth = mouth.Mouth()
     server.feeling = feeling.Feeling(mouth=server.mouth)
     server.speaker = speaker.Speaker(lambda: open_in(EDGE, *speaker.arguments(server.address() + "&speaker", server.server_port)))
