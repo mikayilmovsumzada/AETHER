@@ -17,6 +17,7 @@ from uuid import uuid4
 import brief
 import build
 import feeling
+import folder
 import internet
 import local
 import memory
@@ -564,6 +565,19 @@ class Tools:
             return {"path": path, "dir": True}
         return None
 
+    def folders(self, want, near=4):
+        """Folders of the map this name may mean."""
+        now = self.map()
+        return folder.find(fold(want), [f["p"] for f in now.listed], {g["dir"]: g["name"] for g in self.server.map.groups if g.get("dir")}, fold, near)
+
+    def wanted(self, text):
+        """The folders the person asks to open in plain words: one, a few alike, or none when the model has to think."""
+        ask = folder.asked(fold(text))
+        found = self.folders(ask[0]) if ask else []
+        if ask and not ask[1]:  # «X aç» without the word «qovluq» may be a file or a window: only a name that is nearly whole counts
+            found = [p for p in found if len(found) == 1 and folder.level(folder.flat(ask[0]), folder.flat(fold(p.rsplit("/", 1)[-1]))) in (0, 4)]
+        return found
+
     def card(self, name):
         cards, want = self.server.agents.mine(), fold(name).strip()
         return next((c for c in cards if fold(c["name"]) == want), None) or next((c for c in cards if want and same(want, c["name"])), None)
@@ -795,6 +809,9 @@ class Chat:
             self.notes.append(f"İstifadəçi səslə razılıq verdi, amma {task['card']['name']} qovluqda fayl dəyişən agentdir, ona tapşırıq səslə getmir. De ki, kartdakı «Göndər» düyməsini bassın.")
         elif task and (agrees(text) or declines(text)):
             self.settle(task, agrees(text))
+        elif found := self.tools.wanted(text):  # before the head: what waits to be told to the model stays for its next message
+            self.said.append("İstifadəçi: " + " ".join(text.split())[:600])
+            return self.opened(turn, found)
         head = self.head(screen)
         if self.learns():
             head += [self.lessons(text)] if self.memory.data["lessons"] else []
@@ -826,6 +843,17 @@ class Chat:
             self.tell("brief", turn, **self.sheet)
         if whole.strip() and (rows := self.tools.net.sources()):
             self.tell("sources", turn, rows=rows)
+        self.keep(whole)
+
+    def opened(self, turn, found):
+        """Opens the folder that was asked for and names the one that is really on the screen."""
+        if len(found) == 1:
+            self.tell("do", turn, do="open", path=found[0], dir=True)
+            whole = f"«{found[0]}» qovluğu ekrandadır."
+        else:
+            whole = "Belə bir neçə qovluq var: " + ", ".join(f"«{p}»" for p in found[:5]) + (f" və daha {len(found) - 5}" if len(found) > 5 else "") + ". Hansını açım?"
+        self.notes.append(f"İstifadəçi qovluq açmağı istədi, proqram özü cavab verdi: {whole}")
+        self.show(turn, whole, whole, "")
         self.keep(whole)
 
     def keep(self, whole):
@@ -953,9 +981,13 @@ class Chat:
                 return say(getattr(tools, what)({**order, "said": text} if what == "day" else order))
             if what == "open":
                 place = tools.place(str(order.get("path", "")))
+                if place is None and len(near := tools.folders(str(order.get("path", "")))) == 1:
+                    place = {"path": near[0], "dir": True}
                 if place is None:
                     return say(f"«{str(order.get('path', ''))[:120]}» yolu yoxdur, find ilə tap.")
                 self.tell("do", turn, do="open", **place)
+            elif what == "show" and order.get("what") == "nexus" and re.search(r"\b(qovlu[qg]|papka)", fold(text)) and not re.search(r"\b(nexus|xidmet)", fold(text)):
+                return say("İstifadəçi NEXUS yox, qovluq istəyir. Onu tapmamısansa, düz de və qovluğun adını soruş.")
             elif what == "show" and order.get("what") in VIEWS:
                 self.tell("do", turn, do="show", what=order["what"])
             elif what == "voice" and order.get("name") in (*mouth.FAMILY, "Babək", "Banu", "off", None) and (order.get("name") or type(order.get("metal")) is bool):

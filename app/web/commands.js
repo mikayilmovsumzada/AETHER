@@ -29,7 +29,7 @@ const parse = (text) => {
     const first = verbs.includes(words[0]), last = verbs.includes(words[words.length - 1]);
     if (!first && !last) continue;
     const what = (first ? words.slice(1) : words.slice(0, -1)).filter((w) => !FILLER.has(w)).map((w) => w.replace(/-(i|ni|u|nu)$/, "")).join(" ");
-    return what ? { do: name, what } : { do: "help" };
+    return what ? { do: name, what, ...(words.some((w) => /^(qovlu[qg]|papka)/.test(w)) && { folder: true }) } : { do: "help" };
   }
   return { do: "unknown" };
 };

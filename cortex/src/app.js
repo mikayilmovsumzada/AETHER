@@ -298,11 +298,12 @@ function endSearch() { hits = null; term = ""; $("#q").value = ""; }
 const SVG = (d, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const DOWN = SVG('<path d="M9 2.5v8.2M5.6 7.6 9 11l3.4-3.4M3 14.8h12"/>'), CHEV = SVG('<path d="m6.5 4 5 5-5 5"/>', 14), LOCK = SVG('<rect x="4" y="8" width="10" height="7" rx="1.6"/><path d="M6.2 8V5.8a2.8 2.8 0 0 1 5.6 0V8"/>', 15);
 const VIEW_EXT = /\.(png|jpe?g|webp|gif|svg|ico|mp4|webm|mp3|wav|m4a|ogg|pdf|html?|txt|json|css|m?js)$/i;
+const LOCAL_EXT = /\.(jfif|avif|bmp|m4v|mov|mkv|ogv|aac|oga|opus|flac)$/i; // only AETHER's own player shows these
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/"), dirOf = (p) => p.split("/").slice(0, -1).join("/");
 const TEXT_EXT = /\.(md|csv|log|jsonc|cjs|tsx?|jsx|py|ps1|bat|sh|ya?ml|toml|xml|ini|cfg|srt|vtt|sql|gitignore)$/i; // the Worker shows these as text
 const ROOTNAME = D.rootName || "AETHER";
 const openUrl = (p) => (D.open || (D.online ? "/o/" : "../")) + enc(p), getUrl = (what, p) => D.online ? `/${what}/${enc(p)}` : `${D.local}/${what}/${enc(p)}?k=${D.key}${what === "z" && tree ? [...chosen()].map((e) => "&e=" + encodeURIComponent(e)).join("") : ""}`;
-const canOpen = (f) => !f.x && (VIEW_EXT.test(f.p) || (!!(D.online || D.open) && TEXT_EXT.test(f.p))) && !(D.online && f.s > WHOLE && !MEDIA.test(f.p));
+const canOpen = (f) => !f.x && (VIEW_EXT.test(f.p) || (!!(D.online || D.open) && TEXT_EXT.test(f.p)) || (!!D.open && LOCAL_EXT.test(f.p))) && !(D.online && f.s > WHOLE && !MEDIA.test(f.p));
 const WHOLE = 24 << 20, MEDIA = /\.(mp4|webm|mp3|wav|m4a|ogg)$/i; // online, bigger files come in parts: yukle.py
 let tree = null; // the open folder: { dir, open: Set, q, at }
 // The extension filter: a button and marks that can be chosen together. Both file lists use it and each keeps its choice per folder.

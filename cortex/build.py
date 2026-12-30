@@ -77,9 +77,9 @@ SERVICES = [
 KINDS = {
     "kod": {"ts", "tsx", "js", "mjs", "py", "ps1", "html", "css"},
     "sənəd": {"md", "txt", "pdf", "docx", "pptx"},
-    "şəkil": {"png", "jpg", "jpeg", "webp", "svg", "ico"},
-    "video": {"mp4", "webm"},
-    "səs": {"wav", "mp3"},
+    "şəkil": {"png", "jpg", "jpeg", "jfif", "webp", "gif", "avif", "bmp", "svg", "ico"},
+    "video": {"mp4", "webm", "mov", "m4v", "mkv", "ogv"},
+    "səs": {"wav", "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac"},
     "şrift": {"woff2", "ttf"},
 }
 CONFIG = {

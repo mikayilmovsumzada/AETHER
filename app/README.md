@@ -27,6 +27,10 @@ Sahibi: Claude Code. Server, ekran, səs, jurnal, NEXUS. Razılaşma: ../docs/IN
   yaxınlaşan tarix (14, 7, 3, 1, 0 gün), 6 saatdan sonra salam. `Chat.wonder` hadisəni modelə verir, o vaxt model yalnız baxa bilər, heç nə açmır,
   kart qoymur. Səhifə öndə deyilsə, istifadəçi yazır və ya danışırsa, gözləyir. Gündə ən çox 14 dəfə, sonra hazır cümlə deyilir. Test: `app.test_memory`.
   Sınaq üçün `AETHER_DATA` başqa məlumat qovluğu göstərir.
+- `folder.py` — «media qovluğunu aç»: qovluğu adının bir hissəsi və ya hərf səhvi ilə də proqram tapır, modeldən soruşulmur. Eyni cür bir neçəsi varsa, siyahısı deyilir. Test: `app.test_folder`.
+- `player.py`, `web/player.html` — media pleyer. `/o/<fayl>` pəncərə kimi açılanda (`Sec-Fetch-Dest: document`) video, səs və şəkil üçün faylın
+  özü yox, bu səhifə gəlir, fayl isə onun içindən eyni ünvandan istənir. Səbəb: fayllar `sandbox` ilə göndərilir, orada brauzerin öz pleyerinin
+  sorğusu bloklanır. `show` faylı hissə-hissə də verir (`Range`, 206), yoxsa videoda irəli çəkmək olmur. Test: `app.test_server`.
 - `ear.py`, `ear_worker.py`, `web/voice.js` — səs. Mikrofon səhifədə cümlələrə bölünür, bu kompüterdəki faster-whisper mətnə çevirir, səs
   saxlanmır. Model `data/ear/model` (hasan0v/whisper-turbo-az-ct2, Apache-2.0), videokart kitabxanası `data/ear/cuda` (nvidia-cublas-cu12 12.9.2.10);
   bunlar Git-də yoxdur. Kart olmasa prosessorda, model olmasa ümumi `small` ilə işləyir. Oxuyan səslər: `mouth.py`.

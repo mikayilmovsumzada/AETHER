@@ -48,6 +48,9 @@ class ServerTest(unittest.TestCase):
         (root / "docs").mkdir(parents=True)
         (root / "docs" / "note.md").write_text("salam", encoding="utf-8")
         (root / "docs" / "page.html").write_text("<script>1</script>", encoding="utf-8")
+        (root / "media").mkdir()
+        for name in ("10.png", "2.png", "film.mp4", "song.mp3", "text.txt"):
+            (root / "media" / name).write_bytes(b"0123456789")
         (root / ".env").write_text("X=1", encoding="utf-8")
         Path(cls.folder.name, "outside.txt").write_text("kənar", encoding="utf-8")
         cls.old_root, server.build.ROOT = server.build.ROOT, root.resolve()
@@ -65,12 +68,12 @@ class ServerTest(unittest.TestCase):
         server.build.ROOT = cls.old_root
         cls.folder.cleanup()
 
-    def get(self, path, cookie=None, host=None):
+    def get(self, path, cookie=None, host=None, **more):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         headers = {"Host": host or f"127.0.0.1:{self.port}"}
         if cookie:
             headers["Cookie"] = cookie
-        c.request("GET", path, headers=headers)
+        c.request("GET", path, headers={**headers, **{k.replace("_", "-"): v for k, v in more.items()}})
         r = c.getresponse()
         out = r.status, dict(r.getheaders()), r.read()
         c.close()
@@ -102,6 +105,35 @@ class ServerTest(unittest.TestCase):
         headers = self.get("/o/docs/page.html", self.cookie)[1]
         self.assertTrue(headers["Content-Type"].startswith("text/plain"))
         self.assertIn("sandbox", headers["Content-Security-Policy"])
+
+    def test_a_film_opened_as_a_window_gets_the_player(self):
+        opened = lambda path, cookie=self.cookie: self.get(path, cookie, Sec_Fetch_Dest="document")
+        status, headers, body = opened("/o/media/film.mp4")
+        policy = headers["Content-Security-Policy"]
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/html; charset=utf-8"))
+        self.assertIn("media-src 'self'", policy)
+        self.assertNotIn("unsafe-inline", policy.split("script-src")[1].split(";")[0])
+        self.assertNotIn("connect-src", policy)
+        self.assertIn(policy.split("'nonce-")[1].split("'")[0].encode(), body)
+        data = json.loads(body.decode().split("const DATA = ")[1].split(", $ = ")[0])
+        self.assertEqual([f["p"].rsplit("/", 1)[1] for f in data["files"]], ["2.png", "10.png", "film.mp4", "song.mp3"])
+        self.assertEqual(self.get("/o/media/film.mp4", self.cookie, Sec_Fetch_Dest="video")[2], b"0123456789")
+        self.assertIn("sandbox", opened("/o/docs/page.html")[1]["Content-Security-Policy"])  # everything else stays as it was
+        self.assertEqual(opened("/o/media/film.mp4", None)[0], 403)
+        self.assertEqual(opened("/o/media/none.mp4")[0], 404)
+
+    def test_a_file_name_cannot_end_the_players_script(self):
+        text = server.player.page("a/</script><b>.png", [])[0]
+        self.assertNotIn("</script><b>", text)
+
+    def test_a_film_is_sent_in_parts(self):
+        part = lambda value: self.get("/o/media/film.mp4", self.cookie, Range=value)
+        for value, body, where in (("bytes=2-4", b"234", "bytes 2-4/10"), ("bytes=7-", b"789", "bytes 7-9/10"), ("bytes=-3", b"789", "bytes 7-9/10"), ("bytes=8-99", b"89", "bytes 8-9/10")):
+            status, headers, got = part(value)
+            self.assertEqual((status, got, headers["Content-Range"], headers["Content-Length"]), (206, body, where, str(len(body))), value)
+        self.assertEqual(part("bytes=10-")[0], 416)
+        for value in ("bytes=5-2", "bytes=0-1,3-4", "lines=1-2", "bytes=-"):
+            self.assertEqual(part(value)[::2], (200, b"0123456789"), value)
 
     def test_new_code_is_noticed_and_a_restart_waits_for_agents(self):
         fresh = lambda: json.loads(self.get("/api/fresh", self.cookie)[2])

@@ -40,6 +40,7 @@ import master  # noqa: E402
 import memory  # noqa: E402
 import rest  # noqa: E402
 import nexus as services  # noqa: E402
+import player  # noqa: E402
 import feeling  # noqa: E402
 import mouth  # noqa: E402
 import speaker  # noqa: E402
@@ -48,11 +49,7 @@ import watch  # noqa: E402
 HOST = "127.0.0.1"
 PORT = 47700
 # Shown in the browser as they are. Everything textual is sent as plain text, so no file can run as a page here.
-SHOWN = {
-    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif",
-    "ico": "image/x-icon", "mp4": "video/mp4", "webm": "video/webm", "mp3": "audio/mpeg", "wav": "audio/wav",
-    "m4a": "audio/mp4", "ogg": "audio/ogg", "pdf": "application/pdf",
-}
+SHOWN = {**player.TYPES, "pdf": "application/pdf"}
 PLAIN = build.TEXT | {"svg", "csv", "log", "bat", "jsonc", "cjs", "jsx", "sh", "yaml", "xml", "ini", "cfg", "srt", "vtt", "sql", "gitignore"}
 # The page carries its scripts inside itself; it may talk to this server and nowhere else.
 PAGE_POLICY = (
@@ -343,16 +340,30 @@ class Handler(endir.Handler):
         kind = SHOWN.get(e) or ("text/plain; charset=utf-8" if e in PLAIN else None)
         if not kind:
             return self.send_one(path)
+        if player.kind(path) and self.headers.get("Sec-Fetch-Dest") == "document":  # opened as a window: the page around it (player.py)
+            text, policy = player.page(path, self.server.map.current().listed)
+            return self.send(text.encode(), "text/html; charset=utf-8", policy)
         try:
             f = Path(build.ROOT, path).open("rb")
         except OSError:
             return self.refuse(404, "Fayl oxunmadı.")
         with f:
-            left = f.seek(0, 2)
-            f.seek(0)
-            self.send_response(200)
+            size = f.seek(0, 2)
+            some = player.part(self.headers.get("Range"), size)  # a film is asked for in parts, or one could not jump in it
+            if some is False:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            first, last = some or (0, size - 1)
+            left = last - first + 1
+            f.seek(first)
+            self.send_response(206 if some else 200)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(left))
+            self.send_header("Accept-Ranges", "bytes")
+            if some:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             if e != "pdf":  # the browser's PDF reader does not work inside a sandbox

@@ -7,6 +7,7 @@ Windows üçün şəxsi idarə paneli: fayllarınızın 3D xəritəsi, AI agentl
 - **IDENTITY** — ekranın ortasındakı rəqəmsal baş. Bu kompüterdəki açıq modellə və ya Claude ilə düşünür, seçim sizindir. Yazdığınızı və ya dediyinizi başa düşür, Azərbaycanca cavab verir. Vacib olanı yadda saxlayır, vaxtında xatırladır və nəsə baş verəndə ilk sözü özü deyir.
 - **CORTEX** — seçdiyiniz qovluğun 3D xəritəsi: hər fayl bir nöqtədir, əlaqələr kodun və sənədlərin özündən çıxarılır.
 - **Agentlər** — Claude və Codex-ə tapşırıq verirsiniz, gedişə baxırsınız, riskli addımları təsdiqləyirsiniz, işi geri qaytara bilirsiniz.
+- **Media pleyer** — xəritədən açılan video, səs və şəkillər AETHER-in öz pəncərəsində göstərilir, qovluqdakı növbəti fayla keçmək olur.
 - **Fayl paneli** — köçürmə, ad dəyişmə, mətn redaktəsi və silmə. Hər dəyişiklik əvvəl göstərilir, silinənlər zibildən qayıdır.
 - **NEXUS** — saytların, botların, Windows tapşırıqlarının və bitmə tarixlərinin vəziyyəti.
 - **Audit** — [AuditPulse](https://github.com/mikayilmovsumzada/AuditPulse) hadisələri: kim, nə vaxt, hansı faylı dəyişib.

@@ -96,6 +96,12 @@ QISA ƏMRLƏR (həmin sətirdə, dərhal işləyir)
   qovluq        əsas qovluğu dəyişir
   nexus         saytların, botların, tapşırıqların və açar tarixlərinin vəziyyəti
 
+MEDİA PLEYER
+  Video, səs və şəkil faylında «Aç» basın. Fayl AETHER-in öz pəncərəsində açılır.
+  Hamısında:     Page Up / Page Down əvvəlki və növbəti fayl, F tam ekran
+  Video və səs:  Space oxut/dayandır, ← → 5 saniyə, ↑ ↓ səs, M səssiz, L təkrarla
+  Şəkil:         çarx və ya + - böyüt/kiçilt, siçanla sürüşdür, 0 sığdır, 1 əsl ölçü, R döndər, ← → başqa şəkil
+
 AGENT PANELİ
   Yuxarıda sizin agentləriniz var (Video, Karusel, CTF, Sayt). Birini seçin, tapşırığı yazın, Ctrl+Enter və ya «Göndər».
   «Dəyiş» agentin adını, modelini, qovluğunu və daimi təlimatını dəyişir. «+ Yeni agent» yenisini yaradır.

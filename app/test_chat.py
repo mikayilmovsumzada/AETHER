@@ -91,6 +91,21 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(self.text(got), "Açıram, e-poçt a@b.c.\nHazırdır.")
         self.assertIn({"do": "open", "path": "docs/plan.md", "dir": False}, [{k: e[k] for k in ("do", "path", "dir")} for e in got if e["type"] == "do"])
 
+    def test_a_folder_is_opened_by_the_program_and_not_by_the_model(self):
+        got = self.say("old qovlugunu ac", 'Açıldı.\n@@ {"do":"show","what":"nexus"}')
+        self.assertEqual([(e["do"], e["path"], e["dir"]) for e in got if e["type"] == "do"], [("open", "docs/old", True)])
+        self.assertIn("docs/old", self.text(got))
+        self.assertEqual(self.model.asked, [])
+        self.say("sağ ol")
+        self.assertIn("docs/old", self.model.asked[-1])  # the model hears of it with the next message
+
+    def test_nexus_does_not_open_for_a_folder_nobody_has(self):
+        got = self.say("bitki qovluğunu aç", '@@ {"do":"show","what":"nexus"}', "Belə qovluq tapmadım.")
+        self.assertEqual([e for e in got if e["type"] == "do"], [])
+        self.assertIn("qovluq istəyir", self.model.asked[-1])
+        got = self.say("köhnəni göstərsən yaxşı olar", 'Açıram.\n@@ {"do":"open","path":"old"}')  # a name in place of the path
+        self.assertEqual([e["path"] for e in got if e["type"] == "do"], ["docs/old"])
+
     def test_a_question_about_itself_comes_with_a_way_to_begin(self):
         for text, there in (("sen nesen ve seni kim qurub?", True), ("Linux nədir?", False)):
             self.say(text)

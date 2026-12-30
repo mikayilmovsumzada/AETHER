@@ -150,6 +150,7 @@ class PageWindow : Form {
                 e.NewWindow = file.Core;
             }
         };
+        core.ContainsFullScreenElementChanged += delegate { Full(core.ContainsFullScreenElement); }; // the player's own button
         core.ContextMenuRequested += delegate(object s, CoreWebView2ContextMenuRequestedEventArgs e) {
             // Only what belongs to text; "Reload", "Save as" and the like are a browser's.
             var keep = new HashSet<string> { "undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "copyImage" };
@@ -193,7 +194,10 @@ class FileWindow : PageWindow {
         StartPosition = FormStartPosition.CenterScreen;
     }
     public CoreWebView2 Core { get { return view.CoreWebView2; } }
-    public Task Start(CoreWebView2Environment environment) { return Ready(environment); }
+    public async Task Start(CoreWebView2Environment environment) {
+        await Ready(environment);
+        Core.DocumentTitleChanged += delegate { string now = Core.DocumentTitle; if (now.Length > 0 && !now.StartsWith("http", StringComparison.OrdinalIgnoreCase)) Text = now + " · AETHER"; };
+    }
 }
 
 class MainWindow : PageWindow {
