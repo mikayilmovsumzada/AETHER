@@ -130,6 +130,11 @@ class FeelingTest(unittest.TestCase):
             self.assertEqual([self.refused({"text": "Alo?", "mood": "qorxu"}) for _ in range(3)], [code] * 3)
             self.assertEqual(len(self.asked), 1)
 
+    def test_used_up_credits_are_not_called_a_wrong_key(self):
+        self.voice.do({"key": KEY})
+        self.answer = urllib.error.HTTPError("u", 401, "", {}, io.BytesIO(b'{"detail":{"status":"quota_exceeded","message":"You have 0 credits remaining"}}'))
+        self.assertEqual(self.refused({"text": "Alo?", "mood": "qorxu"}), "credits")
+
     def test_other_failures_have_their_own_words(self):
         self.voice.do({"key": KEY})
         for answer, code in ((self.error(429), "busy"), (self.error(500), "eleven"), (OSError(), "offline"), (b"", "eleven")):

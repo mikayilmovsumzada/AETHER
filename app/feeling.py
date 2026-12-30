@@ -294,9 +294,13 @@ class Feeling:
             made = self.ask(URL, {"xi-api-key": key, "Content-Type": "application/json", "Accept": "*/*"},
                             json.dumps({"inputs": [{"text": said, "voice_id": voice}], "model_id": MODEL, "language_code": lang}).encode())
         except urllib.error.HTTPError as e:
+            try:
+                empty = b"quota_exceeded" in e.read(5000)  # used up credits come as 401, like a wrong key
+            except (OSError, ValueError, AttributeError):
+                empty = False
             e.close()
-            if e.code in (401, 402, 403):
-                self.why = ("bad_key", "ElevenLabs açarı qəbul etmədi: açarı və onun icazələrini yoxlayın.") if e.code != 402 else ("credits", "ElevenLabs krediti bitib və ya ödəniş istəyir.")
+            if e.code in (401, 402, 403) or empty:
+                self.why = ("bad_key", "ElevenLabs açarı qəbul etmədi: açarı və onun icazələrini yoxlayın.") if e.code != 402 and not empty else ("credits", "ElevenLabs krediti bitib: kredit yenilənəndə və ya artırılanda davam edin.")
                 self.until = time.monotonic() + AGAIN
                 raise Refused(*self.why) from None
             if e.code in (400, 404, 422) and voice != VOICE:
