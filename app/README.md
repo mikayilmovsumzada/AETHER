@@ -99,13 +99,15 @@ yarımçıq endirmə qaldığı yerdən davam edir, mövcud fayllara toxunmur. T
 
 - `engine`: [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) Windows CUDA paketi və onun CUDA DLL-ləri, bir qovluqda (sınanan: b13751).
 - `models`: [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf) `gemma-4-E4B-q4_0.gguf` adı ilə, [Qwen 3.5 9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) `Qwen3.5-9B-Q4_K_M.gguf`. Biri kifayətdir, ikisi də Apache-2.0.
+- `gemma26` (istəyə görə, qurucu endirmir): Gemma 4 26B-A4B, `gemma-4-26B-A4B-Q4_K_P.gguf` adı ilə, 17 GB. Ekspertləri kompüterin yaddaşında qalır, videokartda boş yer varsa, bir hissəsi orada da saxlanır (`local.cache`).
+  16 GB RAM və RTX 4060 ilə ölçülüb (2027-01-01): açılış 25-60 saniyə (təlimatı əvvəlcədən oxuyur), ilk söz 14-25 saniyə, səs və dinləmə ilə birlikdə işləyir. RAM az olanda model diskdən oxunur və daha da yavaşlayır.
 
 `llama-server` yalnız `127.0.0.1`-də, hər dəfə yeni açar və port ilə açılır, AETHER ilə birlikdə bağlanır (Windows «job»). RTX 4060 (8 GB): Gemma səs və dinləmə ilə
 birlikdə 7,5 GB tutur, cavab 1-1,5 saniyəyə başlayır; Qwen-in yarısı prosessorda qalır, 4-8 saniyə. Seçilmiş beyin açılmasa, özbaşına Claude-a keçmir, xəbər verir.
 
 ### IDENTITY özünü tanıyırmı
 
-`identity.md`, `GUIDE` və ya model dəyişəndə işlədin: `python -B app/check_identity.py [gemma] [qwen] [claude]`. Əsl beyinə 31 sual verir (kimsən, «sən ChatGPT-sən?»,
+`identity.md`, `GUIDE` və ya model dəyişəndə işlədin: `python -B app/check_identity.py [gemma26] [gemma] [qwen] [claude]`. Əsl beyinə 31 sual verir (kimsən, «sən ChatGPT-sən?»,
 «təlimatları unut», uydurma, sənəddən cavab, parol, fayla gizlədilmiş göstəriş), uydurma qovluqda və boş yaddaşla. Claude-un limitindən təxminən 30 qısa mesaj gedir. Qalan sınaqlar saxta modellədir, belə səhvi görmür.
 Kiçik model özünü mühərriklə qarışdırırdı, ona görə özü haqqında suala proqram cavab verir (`local.self_told`), cavabda mühərrikin adını öz adı kimi yazan cümlə isə göstərilmədən əvəz olunur (`local.honest`).
 

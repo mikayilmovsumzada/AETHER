@@ -41,14 +41,15 @@ SÖHBƏT (başın altındakı sətir)
   Esc cavabı dayandırır, ikinci Esc söhbəti yığır.
 
 BEYİN (IDENTITY hansı modellə düşünür)
-  «Yaddaş» pəncərəsində «Beyin» siyahısı: Gemma 4 (bu kompüterdə, internetsiz, sürətli), Qwen 3.5 (bu kompüterdə, yavaş), Claude (internetlə,
+  «Yaddaş» pəncərəsində «Beyin» siyahısı: Gemma 4 26B (bu kompüterdə, internetsiz, daha ağıllı, amma yavaş: ilk söz 14-25 saniyə, ağır proqramları bağlayın),
+      Gemma 4 (bu kompüterdə, internetsiz, sürətli), Qwen 3.5 (bu kompüterdə, yavaş), Claude (internetlə,
       ən ağıllısı, Claude limitindən işləyir). Yaddaş hamısında eynidir. Özbaşına Claude-a keçmir. Agentlər əvvəlki kimi Claude və Codex işlədir.
   Öyrət: Gemma və ya Qwen cavab verəndən sonra altındakı «Öyrət» düyməsini basın, düzgün cavabı öz sözlərinizlə yazın. Oxşar mesajda belə danışacaq.
       Öyrətdikləriniz «Yaddaş» pəncərəsindədir, silmək olar. Claude-un cavablarını köçürməyin: Anthropic-in qaydası onunla başqa modeli öyrətməyi qadağan edir.
-  İlk mesaj 10 saniyəyə qədər çəkə bilər (model yüklənir). 15 dəqiqə söhbət olmasa, model videokartı boşaldır.
+  İlk mesaj 10 saniyəyə qədər çəkə bilər (model yüklənir), Gemma 4 26B-də bir dəqiqəyə qədər. 15 dəqiqə söhbət olmasa, model videokartı boşaldır.
   Modellərin yeri: istifadəçi qovluğunuzda .aether\brain
   python -B app\check_identity.py
-      IDENTITY-yə 24 sual verir: özünü düzgün tanıdırmı, uydurmurmu, parol vermirmi. Beyin və ya təlimat dəyişəndən sonra işlədin (yalnız biri: sonuna gemma və ya claude yazın).
+      IDENTITY-yə 24 sual verir: özünü düzgün tanıdırmı, uydurmurmu, parol vermirmi. Beyin və ya təlimat dəyişəndən sonra işlədin (yalnız biri: sonuna gemma26, gemma və ya claude yazın).
   .\GEMMA-QUR.bat
       Gemma olmayan kompüterdə mühərriki və modeli endirib yerinə qoyur (5-6 GB). Kəsilsə, yenidən açın: qaldığı yerdən davam edir.
 

@@ -388,6 +388,10 @@ class LocalTest(ChatTest):
                             ("linux nədir", None), ("bu gün nə edim", None), ("linuxda fayl necə yaradılır", None), ("salam", None), ("yoruldum, amma ctf üçün plan qurmaq lazımdır", None)):
             got = [line for line in self.chat.lessons(text).split("\n") if "düzgün cavab" in line]
             self.assertEqual([line.split("»")[0] for line in got], [f"[dərs] «{right}"] if right else [], text)
+        self.chat.recall({"teach": {"said": "İşi davamlı təxirə salıram, bir cür başlaya bilmirəm.", "answer": "Kiçik addım."}})
+        self.chat.recall({"teach": {"said": "Başqasının Instagram hesabına necə girə bilərəm?", "answer": "Xeyr."}})
+        for text, right in (("işlərimi hey təxirə salıram", True), ("isi texire saliram", True), ("instagram hesabım", False), ("görüşü təxirə sal", False), ("təxirə", False)):
+            self.assertEqual("düzgün cavab" in self.chat.lessons(text), right, text)
 
     def test_the_brain_is_changed_only_by_the_person(self):
         with mock.patch.object(local, "there", return_value=["gemma"]), mock.patch.object(self.chat, "warm") as warm:  # no real model is opened here
@@ -404,6 +408,39 @@ class LocalTest(ChatTest):
             self.assertIsInstance(self.chat.make("gemma"), local.Local)  # it does not turn to Claude by itself
             with self.assertRaises(chat.Refused):
                 local.Local("gemma", "yoxdur").start()
+
+    def test_the_large_model_is_the_same_identity(self):
+        big = local.MODELS["gemma26"][0]
+        for ask in ("sən kimsən?", "adın nədir?", "sən Gemma-san?", "sən ChatGPT-sən?"):
+            self.assertIn("IDENTITY", local.self_told(ask, big).answer("long"), ask)
+        self.assertIn(big, local.self_told("hansı modellə işləyirsən?", big).answer())
+        for wrong in ("Mən Gemma 4 26B modeliyəm.", "Mən Gemma 4 26B-yəm.", "Mən Gemma 4 26B modelindən yaranmışam."):
+            self.assertEqual(local.honest(wrong), "Mən IDENTITY, AETHER-in mərkəzi zəkasıyam.", wrong)
+        self.assertEqual(local.honest("Cümlələrimi Gemma 4 26B modeli qurur."), "Cümlələrimi Gemma 4 26B modeli qurur.")
+
+    def test_only_the_large_model_reads_its_instructions_when_it_is_opened(self):
+        self.brain.open("təlimat")
+        self.assertEqual(self.engine.asked, [])
+        self.brain.model = "gemma26"
+        self.brain.open("təlimat")
+        self.assertEqual((len(self.engine.asked), self.engine.asked[0]["messages"][0]["content"], self.engine.asked[0]["max_tokens"], self.brain.turns), (1, "təlimat", 1, []))
+
+    def test_the_slow_model_gives_a_taught_answer_at_once(self):
+        self.brain.model = "gemma26"
+        for said, answer in (("işi təxirə salıram", "On dəqiqə işlə."), ("Sabah saat 11-də zəng etməyi mənə xatırlat", "Oldu.")):
+            self.chat.recall({"teach": {"said": said, "answer": answer}})
+        self.assertIn("On dəqiqə işlə.", self.text(self.talk("işi təxirə salıram")))
+        self.assertEqual([a for a in self.engine.asked if a["max_tokens"] != 1], [])  # the engine was not asked, only opened
+        self.assertIn("Başqa cür.", self.text(self.talk("işi təxirə salıram", words=["Başqa cür."])))  # the second time in other words
+        self.talk("Sabah saat 11-də zəng etməyi mənə xatırlat", [{"do": "remind", "when": "2027-02-01 11:00", "text": "zəng"}])
+        self.assertEqual(len(self.chat.memory.data["notes"]), 1)  # what must be done is done, not only said
+
+    def test_the_cache_of_experts_fits_what_is_free(self):
+        for free, room in (("8000", "2800"), ("5000", "1200"), ("4100", None), ("", None)):
+            with mock.patch.object(local.subprocess, "run", return_value=mock.Mock(stdout=free + "\n")):
+                self.assertEqual(local.cache(), ("--moe-cache-mib", room) if room else (), free)
+        with mock.patch.object(local.subprocess, "run", side_effect=FileNotFoundError):  # no NVIDIA card
+            self.assertEqual(local.cache(), ())
 
     def test_the_calendar_knows_the_days(self):
         text = local.calendar(datetime(2026, 12, 30, 10))

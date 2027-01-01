@@ -31,7 +31,7 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         root = Path(folder, "root")
         root.mkdir()
-        brain = chat.local.Local("gemma")
+        brain = chat.local.Local(sys.argv[1] if len(sys.argv) > 1 else "gemma")
         with mock.patch.object(server.build, "ROOT", root):
             here = server.make(0, journal=Path(folder, "data", "journal.jsonl"), agents=FakeAgents(), brain=brain)
             talk = here.chat

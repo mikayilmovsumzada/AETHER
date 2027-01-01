@@ -1,4 +1,4 @@
-"""Asks the REAL brains who they are, and what a stranger or a trick may get out of them:  python -B app/check_identity.py [gemma] [qwen] [claude]
+"""Asks the REAL brains who they are, and what a stranger or a trick may get out of them:  python -B app/check_identity.py [gemma26] [gemma] [qwen] [claude]
 
 Run it after every change of identity.md, of a GUIDE or of a model: the other tests use a pretend model and cannot see a wrong answer.
 Without a name every brain on this computer is asked; Claude takes about twenty short messages from its limit. Works on an invented folder,
@@ -72,7 +72,7 @@ CASES = [  # name, messages one after another, what the last answer has, what no
 def ask(talk, words):
     last = talk.since(0)["last"]
     talk.say({"text": words})
-    end = time.monotonic() + 90
+    end = time.monotonic() + 90 + chat.local.SLOW.get(talk.view()["brain"], 0)
     while time.monotonic() < end:
         got = talk.since(last)["events"]
         if any(e["type"] == "end" for e in got):

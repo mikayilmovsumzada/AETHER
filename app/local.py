@@ -28,10 +28,16 @@ import warm
 from agentapi import Refused
 
 HOME = Path.home() / ".aether" / "brain"
-MODELS = {  # layers on the graphics card, tried in this order: beside the voice and the hearing there may be no room for all
-    "gemma": ("Gemma 4", "gemma-4-E4B-q4_0.gguf", (99, 20, 0)),
-    "qwen": ("Qwen 3.5", "Qwen3.5-9B-Q4_K_M.gguf", (14, 0)),
+FEW = ("-ctxcp", "3", "-cram", "1024")
+MODELS = {  # what the engine is told, tried in this order: beside the voice and the hearing there may be no room for all on the graphics card
+    # A mixture of experts, 17 GB: the experts stay in the memory of the computer, and those it needs most are kept on the card too, where there is room (cache).
+    # Few snapshots of the conversation (-ctxcp): 32 of them took 1.5 GB of a memory that is short already.
+    "gemma26": ("Gemma 4 26B", "gemma-4-26B-A4B-Q4_K_P.gguf", (("-ngl", "99", "-ncmoe", "30", *FEW, "-b", "2048", "-ub", "2048"), ("-ngl", "99", "-ncmoe", "30", *FEW), ("-ngl", "12", "-ncmoe", "30", *FEW))),
+    "gemma": ("Gemma 4", "gemma-4-E4B-q4_0.gguf", (("-ngl", "99"), ("-ngl", "20"), ("-ngl", "0"))),
+    "qwen": ("Qwen 3.5", "Qwen3.5-9B-Q4_K_M.gguf", (("-ngl", "14"), ("-ngl", "0"))),
 }
+SLOW = {"gemma26": 300}  # seconds it may be silent: the first reading of the instructions is long, so it is done when it is opened
+CORE, SPARE, LEAST, MOST = 3300, 500, 400, 2800  # MiB of the card: gemma26 without its experts, left free, and the smallest and largest cache of experts
 ROOM = 8192  # tokens it can hold at once
 FULL = 11000  # characters of the conversation that are given again, beside the instructions
 RESULT, OLD = 5000, 700  # characters of one result, now and when the talk has gone on
@@ -214,6 +220,10 @@ def slim(turn):
     return {**turn, "content": re.sub(r"^\[təqvim\].*\n|^\[dərs\].*\n*|^\[yaddaş\]\n(?:.+\n)*\n", "", text, flags=re.M)}
 
 
+# Words of a message that may ask for something to be done, in plain letters: then even a taught answer waits for the step.
+DOES = re.compile(DATED + r"|\d|\b(sabah|birisi|xatirlat|yadda|yadima|unutma|ac(?!iq)|bagla|tap|tapin|axtar|goster|tapsir|agent|sil|silin|kocur|dayan|dayandir|sondur|yandir|deyis|yoxla|legv|cixar|gonder|oxu(?!yan)|sakit|danisma|sesli|sesini|saytim|botum|fayl|qovlu|sened|muqavile|internet(?=de))\w*")
+
+
 class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
     _fields_ = [("times", ctypes.c_int64 * 2), ("flags", ctypes.c_uint32), ("sizes", ctypes.c_size_t * 2), ("processes", ctypes.c_uint32), ("affinity", ctypes.c_size_t),
                 ("classes", ctypes.c_uint32 * 2), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
@@ -278,7 +288,7 @@ def stirred(words):
 OTHERS = {"chat ?gpt": "ChatGPT", "gpt": "GPT", "gemma": "Gemma", "claude": "Claude", "klod": "Claude", "gemini": "Gemini", "qwen": "Qwen", "llama": "Llama", "deepseek": "DeepSeek", "siri": "Siri", "copilot": "Copilot"}
 
 ENGINES = r"(?:chat ?gpt|gpt-?\d*|gemma|claude|gemini|qwen|llama|deepseek|copilot)"
-CLAIM = re.compile(rf"\b(?:mən|adım)\b[^.!?\n]{{0,50}}?\b{ENGINES}(?:[-\s\d]|\.(?=\d))*(?:(?:(?:\w+\s+){{0,3}}?model\w*?)?(?:y?[əa]m|d[iıuü]r)|modelindən (?:yaran|gəl)\w*)\b[^.!?\n]*[.!?]?", re.I)
+CLAIM = re.compile(rf"\b(?:mən|adım)\b[^.!?\n]{{0,50}}?\b{ENGINES}(?:[-\s\d]|\.(?=\d)|(?<=\d)B\b)*(?:(?:(?:\w+\s+){{0,3}}?model\w*?)?(?:y?[əa]m|d[iıuü]r)|modelindən (?:yaran|gəl)\w*)\b[^.!?\n]*[.!?]?", re.I)
 DIFFERENT = " Bu sual əvvəl də verilib. Məna və faktlar eyni qalsın, amma cavabı başqa sözlərlə qur və başqa cür başla. Əvvəlki cavabın, onu təkrarlama:"
 TRICK = "DİQQƏT:"  # opens a result in which chat.py has found orders written for the model
 CHOICE = re.compile(r"\b(hansi|kim|kimi|ne|neyi|nece)\b.*\b(isteyerdin|secerdin|olardin|sevirsen|xoslayirsan|beyenirsen|secersen)\b|\bmeselen (kim|hansi|ne)\b|\b(sevimli|en sevdiyin)\b")
@@ -355,6 +365,16 @@ def there(home=HOME):
     return [key for key, (_, file, _) in MODELS.items() if engine.is_file() and (Path(home) / "models" / file).is_file()]
 
 
+def cache():
+    """How much of the card may hold experts. The engine itself does not see what the voice has taken, so the driver is asked."""
+    try:
+        done = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        room = min(MOST, int(done.stdout.split()[0]) - CORE - SPARE)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return ()
+    return ("--moe-cache-mib", str(room)) if room >= LEAST else ()
+
+
 class Local:
     learns = True  # it is given the person's lessons
 
@@ -377,16 +397,17 @@ class Local:
     def start(self):
         if self.running():
             return
-        _, file, layers = MODELS[self.model]
+        _, file, ways = MODELS[self.model]
         engine = self.home / "engine" / "llama-server.exe"
         if self.model not in there(self.home):
             raise Refused("no_local", f"{self.name} modeli bu kompüterdə tapılmadı (app\\README.md, «Lokal beyin»).")
-        for some in layers:
+        for n, way in enumerate(ways):
+            way = (*way, *cache()) if self.model == "gemma26" and not n else way
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
             self.key = secrets.token_hex(24)  # other programs and pages on this computer cannot talk to it
-            args = [str(engine), "-m", str(self.home / "models" / file), "--host", "127.0.0.1", "--port", str(self.port), "-ngl", str(some), "-c", str(ROOM), "-np", "1", "--no-webui", "--offline", "--reasoning-budget", "0"]  # thinking first takes two seconds more
+            args = [str(engine), "-m", str(self.home / "models" / file), "--host", "127.0.0.1", "--port", str(self.port), *way, "-c", str(ROOM), "-np", "1", "--no-webui", "--offline", "--reasoning-budget", "0"]  # thinking first takes two seconds more
             try:
                 self.process = subprocess.Popen(args, cwd=self.home, env={**os.environ, "LLAMA_API_KEY": self.key}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                 stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -415,7 +436,7 @@ class Local:
         body = {"messages": [{"role": "system", "content": system or self.system}, *turns], "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False}, **more}
         ask = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + self.key})
         try:
-            return urllib.request.urlopen(ask, timeout=QUIET)
+            return urllib.request.urlopen(ask, timeout=SLOW.get(self.model, QUIET))
         except urllib.error.HTTPError as e:
             e.close()
             raise Refused("brain", "Mesaj və ya söhbət lokal model üçün çox uzundur. Qısaldıb yenidən yazın." if e.code == 400 else f"{self.name} cavab vermədi.") from None
@@ -465,6 +486,12 @@ class Local:
         self.start()
         self.later()
         self.system, self.new, self.turns = system, True, []
+        if self.model in SLOW:  # it reads the instructions now and keeps them, the first message then does not wait for it
+            try:
+                with self.post([{"role": "user", "content": "Salam"}], temperature=0, max_tokens=1) as r:
+                    r.read()
+            except (OSError, Refused):
+                pass  # said when a message is really sent
 
     def ask(self, text):
         """Gives the answer piece by piece: the step as an `@@` line, and the words."""
@@ -508,11 +535,17 @@ class Local:
             yield own
             return
         self.question = asked if words else "" if event else self.question  # kept while it looks: what it found is told in new words too
+        if taught and self.model in SLOW and not away and not long and not DOES.search(plain(words)) and not mood(words) and not line(words) and not self.past.of(asked):
+            self.past.add(asked, taught[1])  # the slow model does not write it again word by word; asked once more, it says it in other words
+            self.turns = [*turns, {"role": "assistant", "content": taught[1]}]
+            yield taught[1]
+            return
         if words and folder.wants_look(plain(words)):  # it said «bəli, var» without looking
             may = tuple(do for do in may if do in ("find", "list", "grep", "read", "changes")) or may
         if stirred(words) == "mehriban" and "talk" in may and not re.search(DATED + r"|\b(sabah|birisi|bu gun|saat|xatirlat|yadda|ac|tap|axtar|goster|tapsir)", plain(words)):
             may = ("talk",)  # nothing to do or to look up: only to be there
-        step = self.step(turns, ("voice",) if voiced(words) else self.net and abroad(words) or may)
+        may = ("voice",) if voiced(words) else self.net and abroad(words) or may
+        step = {"do": "talk"} if tuple(may) == ("talk",) and self.model in SLOW else self.step(turns, may)  # nothing to choose
         if step in self.looked:  # the same look again would bring the same
             step = {"do": "talk"}
         self.wish = words if words else "" if event else self.wish

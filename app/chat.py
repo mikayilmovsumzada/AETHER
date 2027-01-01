@@ -32,6 +32,7 @@ ROUNDS = 6  # looks in a row for one message
 KEPT = 600  # events the page can still ask for
 RECALL = 16  # earlier lines told to a newly started model
 COMMON = set("bu bir ve ile da de ki ne nedir nece niye kim hansi harda hara men sen siz biz mene sene menim senin sizin cox az gun indi var yox ucun haqqinda olar amma".split())  # say little about the matter
+FILLS = set("hey yene yama dava cur bilm bile bil is isi ise isle hemi arti lap hec biri isti olur nede basl neye diqq etme".split())  # beginnings of words that change little in what is meant, when a lesson is looked for
 GENERAL = ("heft", "gunu", "bugu", "saba", "isim", "isle", "isdi", "tari", "yaxi", "icma", "basl", "vaxt", "haca", "hans", "neler", "etme", "eliy", "gore", "goru", "qali", "lazi", "tapsir", "siyah", "plan", "mene", "deye", "ola", "son", "ele", "isi", "ayi", "nec")  # words of a question about the whole day
 NEAR = 0.3  # how alike two sentences are when a lesson is remembered, from 0 to 1
 TEXT = 14000  # characters of one file
@@ -702,6 +703,8 @@ class Chat:
         for lesson in self.memory.data["lessons"]:
             mine, other = stems(text), stems(lesson["said"])
             same = other <= mine and share(mine, other) >= 0.5
+            core, whole = mine - FILLS, other - FILLS  # «işlərimi hey təxirə salıram» is the lesson «işi davamlı təxirə salıram, başlaya bilmirəm»
+            same = same or len(core) > 1 and core <= whole and share(core, whole) >= 0.6
             near.append((same, share(parts(text), parts(lesson["said"])), lesson["id"], lesson))
         return "\n".join(f"[dərs] «{n['said']}» yazılanda düzgün cavab: «{n['answer']}»" if same else f"[dərs] oxşar mesaj: «{n['said']}», ona öyrədilən cavab: «{n['answer']}»"
                          for same, alike, _, n in sorted(near, key=lambda x: x[:3], reverse=True)[:3] if same or alike >= NEAR)
