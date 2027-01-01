@@ -225,6 +225,9 @@ class RunnerTests(unittest.TestCase):
             "input_tokens": 9, "output_tokens": 3, "thinking_tokens": 1, "cache_read_tokens": 4, "total_tokens": 13}}}
         self.assertEqual(list(read_cli.parse("antigravity", done, False)), [("text", {"text": "Hazır"}), ("result", {
             "ok": True, "usage": {"input_tokens": 9, "output_tokens": 3, "cache_read_input_tokens": 4}})])
+        done["result"]["response"] = "Bax: [a.md](file:///C:/x/a.md#L15), [`b`](file:///C:/x/b) və [sayt](https://nexusweb.az)."
+        self.assertEqual(next(read_cli.parse("antigravity", done, False))[1]["text"],
+                         "Bax: a.md, `b` və [sayt](https://nexusweb.az).")
         silent = {"event": "result", "result": {"status": "SUCCESS", "response": ""}}
         said, result = read_cli.parse("antigravity", silent, False)
         self.assertIn("rədd edildi", said[1]["text"])

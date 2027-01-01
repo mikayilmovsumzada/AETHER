@@ -171,7 +171,7 @@ const drawRuns = () => {
   const box = $("a-runs"), top = box.scrollTop; box.replaceChildren();
   runs.forEach((r) => {
     const b = el("button", "run " + state(r)); b.type = "button"; b.setAttribute("aria-pressed", r.run_id === shown);
-    b.append(el("i"), el("b", "", r.title || r.model || "tapşırıq"), el("small", "", `${r.card || r.provider || ""}, ${when(r.started)}, ${STATUS[state(r)] || r.status}`));
+    b.append(el("i"), el("b", "", r.title || r.model || "tapşırıq"), el("small", "", `${r.card || (r.provider === "antigravity" ? "gemini" : r.provider) || ""}, ${when(r.started)}, ${STATUS[state(r)] || r.status}`));
     b.onclick = () => show(r.run_id); box.append(b);
   });
   box.scrollTop = top;

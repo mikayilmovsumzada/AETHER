@@ -83,6 +83,11 @@ def overlap(a, b):
     return a == b or not a or not b
 
 
+def who(run):
+    """The name a person knows the agent by: its card, or its provider."""
+    return run.get("card") or ("gemini" if run["provider"] == "antigravity" else run["provider"])
+
+
 def tokens(usage):
     """The same three numbers for every agent: new text in, text read again from the cache, and text out.
 

@@ -9,6 +9,7 @@ import threading
 import time
 from datetime import date, datetime
 
+import agentapi
 import brief
 from memory import moment
 
@@ -115,7 +116,7 @@ class Watch:
         if met:
             past = [r for r in self.server.agents.past(7)["runs"] if r["started"] and r["started"] > met]
             if past:
-                rows.append("O vaxtdan agentlərin gördüyü işlər: " + "; ".join(f"{r.get('card') or r['provider']}: {r['title']}: {r['status']}" for r in past[:5]))
+                rows.append("O vaxtdan agentlərin gördüyü işlər: " + "; ".join(f"{agentapi.who(r)}: {r['title']}: {r['status']}" for r in past[:5]))
         near = [n for n in self.memory.view()["notes"] if n["when"] and n["when"] - now < 86400]
         if near:
             rows.append("Bir gün içində olan xatırlatmalar: " + "; ".join(f"{moment(n['when'])}: {n['text']}" for n in near[:5]))

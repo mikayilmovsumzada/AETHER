@@ -6,6 +6,8 @@ page shows these same rows under them, each opening the place it was taken from.
 import re
 from datetime import date, datetime, timedelta
 
+import agentapi
+
 LISTS = re.compile(r"(^|/)(tasks?|todo|to-do|tapsiriqlar|tapşırıqlar|isler|işlər)\.(md|txt)$", re.I)
 AHEAD, ROWS, FILES = 7, 8, 20  # days that count as near, rows on the page, how many lists are read
 MONTHS = "yanvar fevral mart aprel may iyun iyul avqust sentyabr oktyabr noyabr dekabr".split()
@@ -125,7 +127,7 @@ def told(got):
     if got["wrong"]:
         out.append("Xidmətlərdə problem: " + "; ".join(f"{n['name']}: {n['text']}" for n in got["wrong"][:6]))
     if got["runs"]:
-        out.append(f"Agentlər son 24 saatda {len(got['runs'])} iş görüb: " + "; ".join(f"{r.get('card') or r['provider']}: {cut(plain(r['title']), 70)} ({r['status']})" for r in got["runs"][:5]))
+        out.append(f"Agentlər son 24 saatda {len(got['runs'])} iş görüb: " + "; ".join(f"{agentapi.who(r)}: {cut(plain(r['title']), 70)} ({r['status']})" for r in got["runs"][:5]))
     return "\n".join(out)
 
 

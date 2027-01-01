@@ -50,7 +50,7 @@ def providers():
         reason = "" if models else "Gemini modelləri alınmadı. Terminalda «agy login» ilə hesaba daxil olun."
     results.append({
         "id": "antigravity",
-        "name": "Gemini (Antigravity)",
+        "name": "Gemini",
         "available": bool(models),
         "closes": [],
         "reason": reason,

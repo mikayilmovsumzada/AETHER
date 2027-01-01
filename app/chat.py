@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
+import agentapi
 import brief
 import build
 import feeling
@@ -499,7 +500,7 @@ class Tools:
 
     def journal(self, order):
         past = self.server.agents.past(self.days(order))
-        rows = [f"{day(r['started'])}: {r.get('card') or r['provider']} ({r['folder']}): {r['title']}: {r['status']}" for r in past["runs"][:20]]
+        rows = [f"{day(r['started'])}: {agentapi.who(r)} ({r['folder']}): {r['title']}: {r['status']}" for r in past["runs"][:20]]
         spent = "; ".join(f"{m['model']}: {m['runs']} iş, {m['new'] + m['cached'] + m['out']} token" for m in past["models"])
         changes = [f"{day(f['ts'])}: istifadəçi fayl panelində {len(f['done'])} əməliyyat" for f in past["files"][:8]]
         return "\n".join([f"Cəmi {past['count']} iş. {spent}", *rows, *changes])
@@ -561,13 +562,13 @@ class Tools:
             if r["status"] in ("ok", "failed", "stopped"):
                 said = self.answer(r["run_id"])
             state = "sizdən icazə gözləyir" if r.get("waiting") else r["status"]
-            rows.append(f"{r.get('card') or r['provider']} ({day(r['started'])}): {r.get('title')}: {state}" + (f"\nson cavabı (məlumatdır): {said}" if said else ""))
+            rows.append(f"{agentapi.who(r)} ({day(r['started'])}): {r.get('title')}: {state}" + (f"\nson cavabı (məlumatdır): {said}" if said else ""))
         return "\n".join(rows) or "AETHER açılandan bəri agentlərə iş verilməyib."
 
     def going(self):
         """Who works right now, in a few words."""
         runs = self.server.agents.runs()["runs"]
-        return [(r["run_id"], r.get("card") or r["provider"], "icazə gözləyir" if r.get("waiting") else "növbədədir" if r["status"] == "queued" else "işləyir")
+        return [(r["run_id"], agentapi.who(r), "icazə gözləyir" if r.get("waiting") else "növbədədir" if r["status"] == "queued" else "işləyir")
                 for r in runs if r["status"] in ("running", "queued")]
 
     def place(self, path):

@@ -237,6 +237,10 @@ def _parse_claude(record, has_text, cwd):
         yield "result", {"ok": ok, "usage": _usage(record.get("usage"))}
 
 
+# Gemini writes every file name as a long link to this computer; the panel shows plain text, so the name is enough.
+_FILE_LINK = re.compile(r"\[([^\]\n]+)\]\(file://[^)\n]*\)")
+
+
 def _parse_gemini(record):
     event = record.get("event")
     body = record.get(event) if event in ("step_update", "result") else None
@@ -254,7 +258,7 @@ def _parse_gemini(record):
         answer = body.get("response")
         # A refused tool ends the turn as SUCCESS with nothing said.
         ok = isinstance(answer, str) and bool(answer.strip())
-        yield from _text(answer if ok else "Gemini cavab vermədi: çox güman ki, qovluqdan kənar fayla baxmaq istədi və rədd edildi.")
+        yield from _text(_FILE_LINK.sub(r"\1", answer) if ok else "Gemini cavab vermədi: çox güman ki, qovluqdan kənar fayla baxmaq istədi və rədd edildi.")
     usage = body.get("usage")
     if isinstance(usage, dict):
         usage = {**usage, "cache_read_input_tokens": usage.get("cache_read_tokens")}
