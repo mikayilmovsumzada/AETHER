@@ -43,7 +43,7 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
     if not isinstance(prompt, str) or not prompt.strip():
         raise AetherError("invalid_prompt", "Tapşırıq boş ola bilməz.")
     try:
-        prompt_bytes = prompt.encode("utf-8")
+        prompt.encode("utf-8")
     except UnicodeError:
         raise AetherError("invalid_prompt", "Tapşırığı UTF-8 formatına çevirmək olmur.") from None
     try:
@@ -65,6 +65,7 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
     if effort not in (selected["efforts"] or [""]):
         raise AetherError("invalid_effort", "Bu səy səviyyəsi seçilmiş modeldə mövcud deyil.")
 
+    read_cli.preflight(provider, working_dir)
     run_id = uuid4().hex
     work = None
     if mode == "work" and not discovery.supports_work(provider, executable):
@@ -84,7 +85,7 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
         args = (codex_work.arguments(executable) if provider == "codex"
                 else claude_work.arguments(executable, model, effort))
     else:
-        args = read_cli.arguments(provider, executable, model, effort)
+        args = read_cli.arguments(provider, executable, model, effort, working_dir)
 
     process_options = (
         {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt"
@@ -122,7 +123,7 @@ def start(provider, model, effort, prompt, cwd, mode="read"):
             run.session = adapter(run, _lock)
         worker = Thread(target=_collect_write, args=(run, prompt, before), daemon=True)
     else:
-        worker = Thread(target=_collect, args=(run, prompt_bytes), daemon=True)
+        worker = Thread(target=_collect, args=(run, read_cli.payload(provider, prompt, working_dir)), daemon=True)
     with _lock:
         _runs[run_id] = run
         run.record("started", provider=provider, model=model, effort=effort, mode=mode)

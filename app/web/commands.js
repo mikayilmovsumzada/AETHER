@@ -7,11 +7,11 @@ const SHAPES = ["qalaktika", "beyin", "zaman"];
 const VERBS = { search: ["tap", "axtar"], open: ["ac", "goster"] };
 
 // "tap server" and "server tap" are both fine: Azerbaijani puts the verb last.
-const TASK = /^\s*(claude|klod|codex|kodeks)(?:\s*[-’']?\s*y?[əea](?![a-zə]))?\s+tap[sş][ıi]r(?![a-zəığöüşç])\s*[:,]?\s*/i;
+const TASK = /^\s*(claude|klod|codex|kodeks|gemini|cemini|antigravity)(?:\s*[-’']?\s*y?[əea](?![a-zə]))?\s+tap[sş][ıi]r(?![a-zəığöüşç])\s*[:,]?\s*/i;
 const parse = (text) => {
   // The task keeps its own letters: only the words before it are read as a command.
   const task = TASK.exec(text);
-  if (task) return { do: "task", provider: /^(codex|kodeks)/i.test(task[1]) ? "codex" : "claude", text: text.slice(task[0].length).trim() };
+  if (task) return { do: "task", provider: /^(codex|kodeks)/i.test(task[1]) ? "codex" : /^(gemini|cemini|antigravity)/i.test(task[1]) ? "antigravity" : "claude", text: text.slice(task[0].length).trim() };
   const words = fold(text).trim().split(/\s+/).filter(Boolean), all = words.join(" ");
   if (!words.length) return null;
   if (all === "komek" || all === "?") return { do: "help" };

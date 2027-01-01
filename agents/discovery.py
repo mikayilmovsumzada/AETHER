@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -37,13 +39,22 @@ def providers():
             "reason": reason,
             "models": models,
         })
+    executable = _find_antigravity()
+    models = []
+    if not executable:
+        reason = "Antigravity CLI (agy) tapılmadı."
+    elif not supports_gemini(executable):
+        reason = "Bu agy versiyasında yalnız oxuma rejimi hələ yoxlanmayıb."
+    else:
+        models = _antigravity_models()
+        reason = "" if models else "Gemini modelləri alınmadı. Terminalda «agy login» ilə hesaba daxil olun."
     results.append({
         "id": "antigravity",
-        "name": "Antigravity",
-        "available": False,
+        "name": "Gemini (Antigravity)",
+        "available": bool(models),
         "closes": [],
-        "reason": "Antigravity adapteri hələ hazır deyil.",
-        "models": [],
+        "reason": reason,
+        "models": models,
     })
     return results
 
@@ -66,6 +77,31 @@ def supports_work(provider, executable):
         return result.returncode == 0 and result.stdout.strip() == _WORK_VERSIONS[provider]
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+# (major, minor) versions of agy whose read-only settings were checked with a real run.
+# An unknown settings key could be ignored silently, so an unchecked version stays closed.
+_GEMINI_VERSIONS = frozenset({(1, 6)})  # 1.6.7, 2027-01-02
+
+
+def _agy(executable, *args, timeout):
+    """The output of an agy command that sends nothing to a model, or an empty string."""
+    try:
+        result = subprocess.run(
+            [executable, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    return result.stdout.decode("utf-8", errors="replace") if result.returncode == 0 else ""
+
+
+def supports_gemini(executable):
+    if not _GEMINI_VERSIONS:
+        return False
+    found = re.search(r"\b(\d+)\.(\d+)\.\d+", _agy(executable, "--version", timeout=5))
+    return bool(found) and (int(found[1]), int(found[2])) in _GEMINI_VERSIONS
 
 
 def supports_write(executable):
@@ -121,6 +157,53 @@ def _find_codex():
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return None
+
+
+def _find_antigravity():
+    # The official installer's folder first: the desktop app may put another `agy` on PATH.
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        executable = Path(local) / "agy" / "bin" / "agy.exe" if local else None
+        if executable and executable.is_file():
+            return str(executable)
+    path = shutil.which("agy")
+    # A .cmd or .bat shim would pass the arguments through a shell.
+    return path if path and (os.name != "nt" or path.lower().endswith(".exe")) else None
+
+
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+_gemini_cache = {}
+
+
+def _antigravity_models():
+    """Gemini models this account may use. `agy models` asks the network, so its answer is kept for a while."""
+    executable = _find_antigravity()
+    if not executable:
+        return []
+    until, models = _gemini_cache.get(executable, (0, []))
+    if time.monotonic() >= until:
+        models = _gemini_models(_agy(executable, "models", timeout=15))
+        _gemini_cache[executable] = (time.monotonic() + (600 if models else 20), models)
+    return [{**model, "efforts": list(model["efforts"])} for model in models]
+
+
+def _gemini_models(text):
+    """`gemini-4-neon-high  Gemini Neon (High)` lines become one model with its own effort levels."""
+    found = {}
+    for line in text.splitlines():
+        slug = re.match(r"\s*(gemini-[a-z0-9.-]+)(?=\s|$)", line)
+        if not slug:
+            continue
+        base, _, effort = slug[1].rpartition("-")
+        if effort not in _EFFORTS:
+            base, effort = slug[1], ""
+        found.setdefault(base, set()).add(effort)
+    models = []
+    for base, levels in found.items():
+        efforts = [effort for effort in _EFFORTS if effort in levels]
+        default = "high" if "high" in efforts else efforts[-1] if efforts else ""
+        models.append(_model(base, efforts, default))
+    return models
 
 
 def _read_json(path):

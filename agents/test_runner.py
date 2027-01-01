@@ -21,6 +21,12 @@ from pathlib import Path
 provider, *args = sys.argv[1:]
 prompt = sys.stdin.buffer.read().decode("utf-8")
 
+if provider == "antigravity":
+    message = json.loads(prompt)
+    assert message["event"] == "user"
+    note, prompt = message["message"]["content"].split("[/AETHER]\n\n")
+    assert '["existing.txt", "keep.txt"]' in note
+
 def option(name):
     return args[args.index(name) + 1] if name in args else None
 
@@ -34,14 +40,25 @@ def reply(text):
                 "file_path": str(Path.cwd() / "existing.txt"), "raw": "fixture-only-raw-tool"}},
             {"type": "text", "text": text},
         ]}})
+    elif provider == "antigravity":
+        emit({"event": "init", "init": {"cwd": str(Path.cwd()), "tools": ["write_to_file"]}})
+        tool = {"step_index": 1, "step_type": "tool", "tool_name": "view_file",
+                "tool_info": {"name": "view_file", "parameters": {"raw": "fixture-only-raw-tool"}}}
+        emit({"event": "step_update", "step_update": {**tool, "state": "ACTIVE"}})
+        emit({"event": "step_update", "step_update": {**tool, "state": "DONE"}})
+        emit({"event": "step_update", "step_update": {
+            "step_index": 2, "step_type": "agent_response", "state": "ACTIVE", "text_delta": "fixture-only-piece"}})
     else:
         emit({"type": "item.started", "item": {
             "type": "command_execution", "command": "fixture-only-raw-tool",
         }})
         emit({"type": "item.completed", "item": {"type": "agent_message", "text": text}})
 
-assert option("--model") == "fixture-model"
-assert option("--effort") == "medium"
+if provider == "antigravity":
+    assert option("--model") == "fixture-model-medium"
+else:
+    assert option("--model") == "fixture-model"
+    assert option("--effort") == "medium"
 assert prompt not in args
 
 if prompt == "Uğursuz sessiya":
@@ -54,6 +71,14 @@ if provider == "claude":
     assert "--restricted" in args and "--safe-mode" in args
     assert "--strict-mcp-config" in args and "--no-session-persistence" in args
     read_only = option("--permission-mode") == "plan" and option("--tools") == "Read,Grep,Glob"
+elif provider == "antigravity":
+    assert option("--input-format") == option("--output-format") == "stream-json"
+    assert "--dangerously-skip-permissions" not in args
+    settings = json.loads(option("--settings"))
+    assert settings["allowNonWorkspaceAccess"] is False and settings["useG1Credits"] is False
+    assert "--no-server" in args and settings["agentMode"] == ""
+    read_only = {
+        "write_file(*)", "command(*)", "mcp(*)", "read_url(*)", "execute_url(*)"} <= set(settings["permissions"]["deny"])
 else:
     assert args[-1] == "-" and "--json" in args and "--ephemeral" in args
     assert "--ignore-user-config" in args and "--ignore-rules" in args
@@ -94,6 +119,9 @@ usage = {"input_tokens": 5, "output_tokens": 2, "other": "fixture-only-usage"}
 if provider == "claude":
     emit({"type": "result", "subtype": "success", "is_error": False,
           "result": "duplicate-result", "usage": usage})
+elif provider == "antigravity":
+    emit({"event": "result", "result": {
+        "status": "SUCCESS", "response": "Oxundu.\nAPI_TOKEN=fixture-only-credential", "usage": usage}})
 else:
     emit({"type": "turn.completed", "usage": usage})
 '''
@@ -113,15 +141,16 @@ class RunnerTests(unittest.TestCase):
 
         self.enterContext(patch("agents.runner._runs", {}))
         self.enterContext(patch.dict(os.environ, {"CODEX_WINDOWS_REGISTERED_CORE": "1"}))
-        for provider in ("claude", "codex"):
+        for provider in ("claude", "codex", "antigravity"):
             self.enterContext(patch(f"agents.discovery._find_{provider}", return_value=provider))
             self.enterContext(patch(f"agents.discovery._{provider}_models", return_value=[
                 {"id": "fixture-model", "efforts": ["medium"], "default_effort": "medium", "write": False},
             ]))
+        self.enterContext(patch("agents.discovery.supports_gemini", return_value=True))
         popen = subprocess.Popen
 
         def launch(args, **kwargs):
-            if args[0] in ("claude", "codex"):
+            if args[0] in ("claude", "codex", "antigravity"):
                 self.assertIsInstance(args, list)
                 self.assertFalse(kwargs.get("shell", False))
                 if os.name == "nt" and args[0] == "codex":
@@ -159,7 +188,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_read_mode_preserves_files_and_streams_normalized_events(self):
         original = self.snapshot()
-        for provider in ("claude", "codex"):
+        for provider in ("claude", "codex", "antigravity"):
             with self.subTest(provider=provider):
                 run_id = start(provider, "fixture-model", "medium",
                                "Faylları dəyiş, yenisini yarat və birini sil.", self.workspace)
@@ -188,6 +217,58 @@ class RunnerTests(unittest.TestCase):
                 self.assertGreaterEqual(run["finished"], run["started"])
                 stop(run_id)
                 self.assertEqual(events(run_id), log)
+
+    def test_gemini_failure_and_usage(self):
+        failed = {"event": "result", "result": {"status": "ERROR", "response": "fixture", "error": "fixture-only"}}
+        self.assertEqual(list(read_cli.parse("antigravity", failed, False)), [("result", {"ok": False, "usage": None})])
+        done = {"event": "result", "result": {"status": "SUCCESS", "response": "Hazır", "usage": {
+            "input_tokens": 9, "output_tokens": 3, "thinking_tokens": 1, "cache_read_tokens": 4, "total_tokens": 13}}}
+        self.assertEqual(list(read_cli.parse("antigravity", done, False)), [("text", {"text": "Hazır"}), ("result", {
+            "ok": True, "usage": {"input_tokens": 9, "output_tokens": 3, "cache_read_input_tokens": 4}})])
+        silent = {"event": "result", "result": {"status": "SUCCESS", "response": ""}}
+        said, result = read_cli.parse("antigravity", silent, False)
+        self.assertIn("rədd edildi", said[1]["text"])
+        self.assertFalse(result[1]["ok"])
+        for odd in ({}, {"event": "result"}, {"event": "step_update", "step_update": []}, {"event": []}):
+            self.assertEqual(list(read_cli.parse("antigravity", odd, False)), [])
+
+    def test_gemini_refuses_folders_that_start_programs(self):
+        inner = self.workspace / "inner"
+        inner.mkdir()
+        for name in (".agents/hooks.json", ".agents/mcp_config.json", ".gemini/config.json"):
+            with self.subTest(name=name):
+                path = self.workspace / name
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+                for folder in (self.workspace, inner):
+                    with self.assertRaises(AetherError) as caught:
+                        start("antigravity", "fixture-model", "medium", "Tapşırıq", folder)
+                    self.assertEqual(caught.exception.code, "closed_files")
+                path.unlink()
+                path.parent.rmdir()
+        self.launch.assert_not_called()
+        read_cli.preflight("antigravity", self.workspace)
+
+    def test_gemini_listing_and_temp_rule(self):
+        (self.workspace / "node_modules").mkdir()
+        (self.workspace / "node_modules" / "x.js").touch()
+        (self.workspace / "sub").mkdir()
+        (self.workspace / "sub" / "ə.txt").touch()
+        self.assertEqual(read_cli._listing(self.workspace), (["existing.txt", "keep.txt", "sub/ə.txt"], False))
+        with patch("agents.read_cli._LISTED", 2):
+            self.assertEqual(read_cli._listing(self.workspace), (["existing.txt", "keep.txt"], True))
+        self.assertNotIn("read_file(", read_cli._gemini_settings(self.workspace.resolve()))
+        self.assertIn("read_file(", read_cli._gemini_settings(Path.home()))
+
+    def test_gemini_is_read_only_and_closed_until_checked(self):
+        for mode in ("write", "work"):
+            with self.assertRaises(AetherError) as caught:
+                start("antigravity", "fixture-model", "medium", "Tapşırıq", self.workspace, mode=mode)
+            self.assertEqual(caught.exception.code, "unsupported_mode")
+        with patch("agents.discovery.supports_gemini", return_value=False), self.assertRaises(AetherError) as caught:
+            start("antigravity", "fixture-model", "medium", "Tapşırıq", self.workspace)
+        self.assertEqual(caught.exception.code, "unavailable_provider")
+        self.launch.assert_not_called()
 
     def test_recorded_claude_tool_targets(self):
         folder = self.workspace / "Sənədlər"

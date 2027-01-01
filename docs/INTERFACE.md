@@ -40,6 +40,9 @@ Rules:
 - `read` mode cannot change files. Claude uses `--permission-mode plan`. Codex on Windows uses an MXC
   read profile for the selected workspace and `:minimal` with networking disabled. Other systems use
   `--sandbox read-only`. Test that files stay unchanged.
+- Gemini (`antigravity`) has read mode only. Its model ID leaves out the effort, which is joined back for `agy --model`. `tool.path` is always omitted.
+  It cannot list folders, so the prompt carries up to 400 file names. Folders with `.agents` programs or `.gemini` (also in a parent) are refused,
+  because `agy` runs their hooks and MCP servers without asking. Its `search_web` tool cannot be denied: search words may leave the computer.
 - `write` is offered only if the provider can ask for approval through this interface; each write run works in its own
   git worktree, so the user reviews the changes before they reach the main copy.
 - `work` (K11, offered on verified Windows CLI versions when a model says `"work": true`): the agent works directly in `cwd`, without a

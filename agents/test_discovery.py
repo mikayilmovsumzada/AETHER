@@ -20,6 +20,7 @@ class ProviderTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "CLAUDE_CONFIG_DIR": str(self.home / "claude"),
             "CODEX_HOME": str(self.home / "codex"),
+            "LOCALAPPDATA": str(self.home / "local"),
         }))
         self.enterContext(patch("agents.discovery.shutil.which", side_effect={
             "claude": "fake-claude",
@@ -124,6 +125,41 @@ class ProviderTests(unittest.TestCase):
             with self.subTest(provider=provider["id"]):
                 self.assertFalse(provider["available"])
                 self.assertIn("CLI tapılmadı", provider["reason"])
+
+    def test_gemini_models_are_grouped_by_effort(self):
+        listing = ("Available models:\n"
+                   "gemini-4-neon-xhigh      Gemini Neon (XHigh)\n"
+                   "gemini-4-neon-low        Gemini Neon (Low)\r\n"
+                   "gemini-4-neon-high       Gemini Neon (High)\n"
+                   "gemini-pro-orchestrator  Orchestrator (Carbon)\n"
+                   "claude-opus-5-5-high     Claude Opus 5.5 (High)\n")
+        self.assertEqual(discovery._gemini_models(listing), [
+            {"id": "gemini-4-neon", "efforts": ["low", "high", "xhigh"], "default_effort": "high",
+             "write": False, "work": False},
+            {"id": "gemini-pro-orchestrator", "efforts": [], "default_effort": "", "write": False, "work": False},
+        ])
+        self.assertEqual(discovery._gemini_models("authentication required"), [])
+
+    def test_gemini_needs_a_checked_version_and_a_login(self):
+        listing = b"gemini-4-neon-high  Gemini Neon (High)\n"
+
+        def run(args, **kwargs):
+            return subprocess.CompletedProcess(args, 0, stdout=b"agy 1.5.32" if args[1] == "--version" else listing)
+
+        with (patch("agents.discovery._find_antigravity", return_value="agy.exe"),
+              patch("agents.discovery._gemini_cache", {}),
+              patch("agents.discovery.subprocess.run", side_effect=run) as probe):
+            with patch("agents.discovery._GEMINI_VERSIONS", frozenset({(1, 4)})):
+                self.assertIn("yoxlanmayıb", providers()[2]["reason"])
+            with patch("agents.discovery._GEMINI_VERSIONS", frozenset({(1, 5)})):
+                listing, known = b"", listing
+                self.assertIn("agy login", providers()[2]["reason"])
+                listing = known
+                discovery._gemini_cache.clear()
+                self.assertTrue(providers()[2]["available"])
+                self.assertEqual(providers()[2]["models"][0]["id"], "gemini-4-neon")
+            asked = [call.args[0][1] for call in probe.call_args_list]
+            self.assertEqual(asked.count("models"), 2)  # the last answer was kept
 
     def test_codex_falls_back_to_store_installation(self):
         executable = self.home / "app" / "resources" / "codex.exe"

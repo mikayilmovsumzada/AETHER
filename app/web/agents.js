@@ -74,6 +74,7 @@ const fillMode = () => {
   panel.querySelectorAll("#a-mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === (edits && saved.mode === "work" ? "work" : mode())));
   // Reading is closed to the chosen folder (checked with a real run, K7). A writing run can still read around its copy.
   const outside = saved.provider === "codex" ? " Codex bu rejimdə nüsxədən kənardakı faylları da oxuya bilər." : "";
+  const web = saved.provider === "antigravity" ? " Gemini internetdə axtarış da edə bilər." : "";
   $("a-send").disabled = !edits && (!provider()?.available || shut());
   const left = place()?.uncommitted;
   $("a-note").textContent = shut() ? "Bu qovluqda açar və ya .env faylı var. Burada yalnız Claude, «Sərbəst iş» rejimində işləyir: o, həmin faylları açmır, əmrlər isə sizin təsdiqinizi gözləyir."
@@ -81,10 +82,10 @@ const fillMode = () => {
     : mode() === "work" ? (place()?.closed ? "Agent bu qovluqda özü işləyir. Açar və .env faylları ondan bağlıdır, ona görə əmrləri sizdən soruşur." : "Agent bu qovluqda özü işləyir. Push, deploy, paylaşım, silmə və quraşdırma üçün sizdən soruşur.") + (place()?.uncommitted == null ? " Bu qovluqda Git yoxdur, ona görə işi geri qaytarmaq olmayacaq." : " Sonra işi geri qaytara bilərsiniz.")
     : mode() === "write"
     ? "Agent ayrıca nüsxədə işləyir. Siz qəbul etməyincə fayllarınız dəyişmir." + (left ? ` Nüsxə son commit-dən götürülür: ${left} commit edilməmiş dəyişiklik orada olmayacaq.` : "") + outside
-    : "Yalnız oxuma: heç nəyi dəyişə bilməz. Oxuduğu mətn modelə göndərilir.";
+    : "Yalnız oxuma: heç nəyi dəyişə bilməz. Oxuduğu mətn modelə göndərilir." + web;
 };
 // The first choice is a middle model, not the dearest one: every run spends the plan's limit.
-const usual = (p) => p.models.find((m) => m.id.includes(p.id === "claude" ? "sonnet" : "sol"))?.id || p.models[0]?.id;
+const usual = (p) => p.models.find((m) => m.id.includes({ claude: "sonnet", antigravity: "neon" }[p.id] || "sol"))?.id || p.models[0]?.id;
 const choose = (id) => {
   saved.provider = id;
   who.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.id === id));
